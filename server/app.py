@@ -3147,6 +3147,92 @@ def _mint_capture_id(kind="cap"):
     """每次真实硬件采集的唯一 id（毫秒时间 + 随机后缀，便于与台账逐条对应）。"""
     return f"{kind}_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}"
 
+
+# ================= Week15: Command queue / Idempotency =================
+device_commands = []         # list[dict]  pending device commands
+delivered_cmd_ids = set()    # delivered/acked request_ids (LRU, max 256)
+cmd_id_counter = 0
+
+DEFAULT_CMD_TTL_SEC = 10     # default TTL for device commands
+
+
+def push_device_command(cmd_type, payload, request_id=None, ttl_sec=None):
+    """Enqueue a command to be pulled by the board. Returns (ok, cmd_dict)."""
+    rid = str(request_id or "").strip() or _mint_capture_id("cmd")
+    # --- dedup: same rid already delivered or pending ---
+    if rid in delivered_cmd_ids:
+        print(f"[IDEMPOTENCY] reject duplicate: rid={rid} (already in delivered set)")
+        return False, None
+    for c in device_commands:
+        if c["request_id"] == rid:
+            print(f"[IDEMPOTENCY] reject duplicate: rid={rid} (already pending)")
+            return False, None
+    global cmd_id_counter
+    cmd_id_counter += 1
+    ttl = int(ttl_sec) if ttl_sec is not None else DEFAULT_CMD_TTL_SEC
+    now_ms = int(time.time() * 1000)
+    cmd = {
+        "command_id": cmd_id_counter,
+        "request_id": rid,
+        "type": str(cmd_type).strip(),
+        "payload": dict(payload or {}),
+        "created_at_ms": now_ms,
+        "ttl_sec": ttl,
+        "expires_at_ms": now_ms + int(ttl * 1000),
+        "status": "pending",
+    }
+    device_commands.append(cmd)
+    print(f"[CMD-QUEUE] push {cmd['type']} rid={rid} cid={cmd_id_counter} ttl={ttl}s")
+    return True, cmd
+
+
+def ack_device_command(request_id, status):
+    """Board reports execution result."""
+    rid = str(request_id or "").strip()
+    if not rid:
+        return
+    for c in device_commands:
+        if c["request_id"] == rid:
+            c["status"] = "acked" if status == "ok" else "failed"
+            print(f"[CMD-ACK] rid={rid} status={status}")
+            break
+    delivered_cmd_ids.add(rid)
+    _trim_delivered_set()
+
+
+def cancel_device_command(request_id):
+    """Cancel a pending command before it is pulled."""
+    rid = str(request_id or "").strip()
+    for c in device_commands:
+        if c["request_id"] == rid and c["status"] == "pending":
+            c["status"] = "cancelled"
+            c["detail"] = "cancelled_by_user"
+            print(f"[CMD-CANCEL] rid={rid}")
+            return True
+    return False
+
+
+def _trim_delivered_set():
+    """Keep delivered set bounded."""
+    if len(delivered_cmd_ids) > 256:
+        stale = list(delivered_cmd_ids)[:128]
+        delivered_cmd_ids.difference_update(stale)
+        print(f"[IDEMPOTENCY] trimmed delivered set: kept {len(delivered_cmd_ids)}")
+
+
+def prune_expired_commands():
+    """Server-side TTL enforcement: expire commands that outlived their window."""
+    now_ms = int(time.time() * 1000)
+    expired = 0
+    for c in device_commands:
+        if c["status"] == "pending" and now_ms > c["expires_at_ms"]:
+            c["status"] = "expired"
+            print(f"[TTL-EXPIRED] server discard: rid={c['request_id']} "
+                  f"exp={c['expires_at_ms']} now={now_ms}")
+            expired += 1
+    return expired
+# ========================================================================
+
 def _capture_gate_state():
     """抓拍按钮门控状态：锁定到期后自动解锁（惰性判定，不需要后台线程）。"""
     with capture_lock:
@@ -3187,6 +3273,7 @@ def _capture_failure(reason, detail, request_id=None, task_id=None, trigger="web
         if (request_id and task_state.get("request_id") == request_id
                 and task_state["status"] not in ("IDLE", "COMPLETED", "TIMEOUT", "FAIL")):
             task_state["status"] = "FAIL"
+            ack_device_command(request_id, "fail")  # Week15
             task_state["fail_reason"] = reason
             task_state["last_update"] = time.time()
             # week7 fix(Bug1 补强)：板端报错/空帧（<500B、非 JPEG）同样是“本次采集作废”，
@@ -4283,17 +4370,55 @@ def device_ack():
 
 @app.route('/api/device/poll', methods=['GET'])
 def device_poll():
+    """Week15: returns the oldest pending command with TTL/metadata."""
     touch_device()
     with lock:
-        if task_state["status"] == "PENDING":
-            task_state["status"] = "ACCEPTED"
-            task_state["accepted_at"] = time.time()
-            task_state["last_update"] = time.time()
-            print(f"【设备接收】ESP32 拉取到拍照指令 (ACCEPTED) "
-                  f"request_id={task_state.get('request_id') or '-'}")
-            return jsonify({"has_task": True, "task_id": task_state["task_id"],
-                            "request_id": task_state.get("request_id")}), 200
-        return jsonify({"has_task": False}), 200
+        # --- server-side TTL pruning ---
+        prune_expired_commands()
+
+        server_time_ms = int(time.time() * 1000)
+
+        # --- Pick oldest pending command ---
+        for cmd in device_commands:
+            if cmd["status"] != "pending":
+                continue
+            # Server-side TTL gate
+            if server_time_ms > cmd["expires_at_ms"]:
+                cmd["status"] = "expired"
+                print(f"[POLL] TTL-expired on serve: rid={cmd['request_id']}")
+                continue
+            # Mark as delivered (DELIVERING state)
+            cmd["status"] = "delivering"
+            cmd["delivered_at_ms"] = server_time_ms
+            delivered_cmd_ids.add(cmd["request_id"])
+            resp = {"has_task": True, "command": dict(cmd),
+                    "server_time_ms": server_time_ms}
+            # Keep only the polling-relevant fields for the board
+            cmd_out = {
+                "request_id":   cmd["request_id"],
+                "type":         cmd["type"],
+                "command_id":   cmd["command_id"],
+                "ttl_sec":      cmd.get("ttl_sec", DEFAULT_CMD_TTL_SEC),
+                "expires_at_ms": cmd["expires_at_ms"],
+            }
+            resp["command"] = cmd_out
+            print(f"[POLL] delivering cmd: rid={cmd['request_id']} "
+                  f"cid={cmd['command_id']} type={cmd['type']}")
+            return jsonify(resp), 200
+
+        return jsonify({"has_task": False, "server_time_ms": server_time_ms}), 200
+
+
+@app.route('/api/device/ack', methods=['POST'])
+def device_ack():
+    """Week15: board reports execution result for a delivered command."""
+    data = request.get_json(silent=True) or {}
+    rid = str(data.get("request_id") or "").strip()
+    status = str(data.get("status") or "").strip()
+    if not rid or not status:
+        return jsonify({"error": "missing request_id or status"}), 400
+    ack_device_command(rid, status)
+    return jsonify({"status": "ok"}), 200
 
 @app.route('/api/device/upload_photo', methods=['POST'])
 def upload_photo():
@@ -4393,11 +4518,13 @@ def upload_photo():
             "ack_needed": (trigger == "physical_button"),
             "last_update": time.time(),
             "request_id": rid,
+            "task_id": tid,
             "fail_reason": None,
             "result": {"photo": filename, "size": actual_size, "blocked": blocked,
                        "avg_gray": avg_gray, "dark_ratio": dark_ratio,
                        "ts_ms": ms, "detail": detail},
         })
+        ack_device_command(rid, "ok")  # Week15
         print(f"【任务完成】收到设备照片: {filename} ({actual_size} bytes, "
               f"触发源: {trigger}, request_id: {rid})")
 
@@ -4910,11 +5037,20 @@ def create_capture_task(source, request_id=None, retake_of=None, prompt_id=None)
     避免上一张旧图被误当成这一次的采集结果。
     week9: retake_of/prompt_id 记录“本次重拍源自哪次主动询问”，用于溯源与防串台。"""
     with lock:
-        if task_state["status"] in ("PENDING", "ACCEPTED", "COLLECTING"):
+        # Week15: Also check command queue for inflight commands
+        inflight = any(
+            c["status"] in ("pending", "delivering")
+            for c in device_commands
+        )
+        if inflight or task_state["status"] in ("PENDING", "ACCEPTED", "COLLECTING"):
             return False, "busy"
         now = time.time()
         tid = str(int(now))
         rid = (request_id or "").strip() or _mint_capture_id()
+        ok, cmd_obj = push_device_command("capture", {"trigger_source": source},
+                                           request_id=rid)
+        if not ok:
+            return False, "duplicate"
         task_state.update({
             "task_id": tid,
             "status": "PENDING",

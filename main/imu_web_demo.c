@@ -19,6 +19,7 @@
                                 // (legacy driver/i2c.h + qma6100p component CONFLICT with the
                                 //  camera driver_ng -> check_i2c_driver_conflict abort at boot)
 #include <inttypes.h>
+#include "cJSON.h"
 
 // ================= BLE (NimBLE) =================
 #include "nimble/nimble_port.h"
@@ -29,18 +30,18 @@
 #include "services/gatt/ble_svc_gatt.h"
 
 // ================= Config =================
-#define USE_STATIC_IP_ENV 1  // 0=教室�?DHCP)  1=手机热点(静态IP)
+#define USE_STATIC_IP_ENV 0  // 0=教室�?DHCP)  1=手机热点(静态IP)
 
 #if USE_STATIC_IP_ENV == 0
-// ---- Classroom network (DHCP) ----
-#define WIFI_SSID "431"
-#define WIFI_PASS "88888888"
-#define SERVER_URL "http://10.1.41.53:5000"
+// ---- Xiaomi_037C hotspot (DHCP) ----
+#define WIFI_SSID "hotspot"
+#define WIFI_PASS "12345678"
+#define SERVER_URL "http://192.168.239.56:5000"
 #else
 // ---- Windows hotspot (Static IP) ----
 #define WIFI_SSID "hotspot"
 #define WIFI_PASS "12345678"
-#define SERVER_URL "http://192.168.137.1:5000"
+#define SERVER_URL "http://192.168.239.56:5000"
 #define STATIC_IP  "192.168.137.100"
 #define STATIC_GW  "192.168.137.1"
 #define STATIC_MASK "255.255.255.0"
@@ -97,6 +98,69 @@ static volatile bool g_button_pressed = false;
 static char g_trigger_source[20] = "web";
 static volatile bool g_capture_busy = false;  // IMU gate: true during capture + cooldown
 static i2c_master_dev_handle_t s_imu_dev = NULL;  // QMA6100P on camera SCCB bus (NULL = IMU disabled)
+
+// ================= Week15: Idempotency =================
+#define SEEN_RIDS_MAX   32
+static char   seen_rids[SEEN_RIDS_MAX][48];
+static int    seen_rids_count = 0;
+static int64_t device_epoch_offset_ms = 0;
+static bool   g_last_upload_ok = false;
+
+static int64_t get_server_time_ms(void) {
+    return (int64_t)(esp_timer_get_time() / 1000LL) + device_epoch_offset_ms;
+}
+
+static bool rid_is_dup(const char *rid) {
+    for (int i = 0; i < seen_rids_count; i++) {
+        if (strcmp(seen_rids[i], rid) == 0) return true;
+    }
+    return false;
+}
+
+static void rid_mark_seen(const char *rid) {
+    if (!rid || strlen(rid) == 0) return;
+    if (seen_rids_count >= SEEN_RIDS_MAX) {
+        for (int i = 0; i < SEEN_RIDS_MAX - 1; i++)
+            strncpy(seen_rids[i], seen_rids[i + 1], 47);
+        seen_rids_count = SEEN_RIDS_MAX - 1;
+    }
+    strncpy(seen_rids[seen_rids_count], rid, 47);
+    seen_rids[seen_rids_count][47] = '\0';
+    seen_rids_count++;
+}
+
+static void send_command_ack(const char *rid, int cid, const char *status) {
+    char url[128], payload[256];
+    snprintf(url, sizeof(url), "%s/api/device/ack", SERVER_URL);
+    int n = snprintf(payload, sizeof(payload),
+        "{\"request_id\":\"%s\",\"command_id\":%d,\"status\":\"%s\"}",
+        rid, cid, status);
+    esp_http_client_config_t cfg = {
+        .url = url, .method = HTTP_METHOD_POST, .timeout_ms = 3000,
+    };
+    esp_http_client_handle_t cli = esp_http_client_init(&cfg);
+    esp_http_client_set_header(cli, "Content-Type", "application/json");
+    esp_err_t err = esp_http_client_open(cli, (int)n);
+    if (err == ESP_OK) {
+        esp_http_client_write(cli, payload, n);
+        ESP_LOGI(TAG, "[ACK] sent: rid=%s cid=%d status=%s", rid, cid, status);
+    } else {
+        ESP_LOGW(TAG, "[ACK] open failed: rid=%s err=%s", rid, esp_err_to_name(err));
+    }
+    esp_http_client_fetch_headers(cli);
+    esp_http_client_close(cli);
+    esp_http_client_cleanup(cli);
+}
+
+typedef struct {
+    char request_id[48];
+    char cmd_type[16];
+    int  command_id;
+    int  ttl_sec;
+    int64_t expires_at_ms;
+} polled_cmd_t;
+static polled_cmd_t g_polled_cmd;
+// =========================================================
 
 // ---------- WS2812 LED (GPIO48, RMT driver) ----------
 static rmt_channel_handle_t led_tx_channel = NULL;
@@ -381,6 +445,7 @@ static void wifi_init(void) {
     esp_netif_init();
     esp_event_loop_create_default();
     esp_netif_t *sta_netif = esp_netif_create_default_wifi_sta();
+    (void)sta_netif;  // only used by the static-IP branch (USE_STATIC_IP_ENV=1)
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     esp_wifi_init(&cfg);
     esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &event_handler, NULL, NULL);
@@ -511,29 +576,95 @@ static void btn_init(void) {
     gpio_isr_handler_add(BTN_PIN, btn_isr, NULL);
     ESP_LOGI(TAG, "[BTN] GPIO%d ISR installed", BTN_PIN);
 }
-
-// ---------- Poll Server ----------
-static bool poll_server_for_task(void) {
+// ---------- Poll Server (Week15: idempotency) ----------
+// Returns: 1=valid task, 0=no task, -1=error
+static int poll_server_for_task(void) {
     char url[128];
     snprintf(url, sizeof(url), "%s/api/device/poll", SERVER_URL);
-    esp_http_client_config_t config = { .url = url, .method = HTTP_METHOD_GET, .timeout_ms = 3000 };
+    esp_http_client_config_t config = {
+        .url = url, .method = HTTP_METHOD_GET, .timeout_ms = 3000,
+    };
     esp_http_client_handle_t client = esp_http_client_init(&config);
-    char response[256] = {0};
-    bool has_task = false;
+    char response[512] = {0};
     esp_err_t err = esp_http_client_open(client, 0);
-    if (err == ESP_OK) {
-        esp_http_client_fetch_headers(client);
-        int read_len = esp_http_client_read(client, response, sizeof(response) - 1);
-        if (read_len > 0) {
-            response[read_len] = '\0';
-            if (strstr(response, "\"has_task\":true") != NULL) has_task = true;
-        }
-    } else {
+    if (err != ESP_OK) {
         ESP_LOGE(TAG, "[POLL] HTTP open err: %s", esp_err_to_name(err));
+        esp_http_client_cleanup(client);
+        return -1;
     }
+    esp_http_client_fetch_headers(client);
+    int read_len = esp_http_client_read(client, response, sizeof(response) - 1);
     esp_http_client_close(client);
     esp_http_client_cleanup(client);
-    return has_task;
+    if (read_len <= 0) return 0;
+    response[read_len] = '\0';
+
+    /* ---------- cJSON parse ---------- */
+    cJSON *root = cJSON_Parse(response);
+    if (!root) { return 0; }
+
+    /* Time sync from server_time_ms */
+    cJSON *j_now = cJSON_GetObjectItem(root, "server_time_ms");
+    if (j_now && cJSON_IsNumber(j_now)) {
+        int64_t server_ms = (int64_t)j_now->valuedouble;
+        int64_t local_ms  = (int64_t)(esp_timer_get_time() / 1000LL);
+        device_epoch_offset_ms = server_ms - local_ms;
+    }
+
+    cJSON *j_has = cJSON_GetObjectItem(root, "has_task");
+    if (!j_has || !cJSON_IsTrue(j_has)) {
+        cJSON_Delete(root); return 0;
+    }
+
+    cJSON *j_cmd = cJSON_GetObjectItem(root, "command");
+    if (!j_cmd) { cJSON_Delete(root); return 0; }
+
+    cJSON *j_rid  = cJSON_GetObjectItem(j_cmd, "request_id");
+    cJSON *j_type = cJSON_GetObjectItem(j_cmd, "type");
+    cJSON *j_cid  = cJSON_GetObjectItem(j_cmd, "command_id");
+    cJSON *j_ttl  = cJSON_GetObjectItem(j_cmd, "ttl_sec");
+    cJSON *j_exp  = cJSON_GetObjectItem(j_cmd, "expires_at_ms");
+
+    if (!j_rid || !j_rid->valuestring) { cJSON_Delete(root); return 0; }
+    const char *rid  = j_rid->valuestring;
+    const char *type = (j_type && j_type->valuestring) ? j_type->valuestring : "capture";
+    int cid  = (j_cid && cJSON_IsNumber(j_cid)) ? (int)j_cid->valuedouble : 0;
+    int ttl  = (j_ttl && cJSON_IsNumber(j_ttl)) ? (int)j_ttl->valuedouble : 10;
+    int64_t exp = (j_exp && cJSON_IsNumber(j_exp))
+                  ? (int64_t)j_exp->valuedouble : 0;
+
+    ESP_LOGI(TAG, "[POLL] RX cmd: rid=%s cid=%d type=%s ttl=%ds", rid, cid, type, ttl);
+
+    /* ---------- TTL check ---------- */
+    int64_t now_srv = get_server_time_ms();
+    if (exp > 0 && now_srv > exp) {
+        ESP_LOGW(TAG, "[TTL-EXPIRED] discard: rid=%s cid=%d "
+                 "exp=%lld now=%lld diff=%lldms",
+                 rid, cid, (long long)exp, (long long)now_srv,
+                 (long long)(now_srv - exp));
+        cJSON_Delete(root);
+        return 0;
+    }
+
+    /* ---------- Duplicate check ---------- */
+    if (rid_is_dup(rid)) {
+        ESP_LOGW(TAG, "[DUP] skip duplicate: rid=%s", rid);
+        cJSON_Delete(root);
+        return 0;
+    }
+
+    /* ---------- Save to global struct ---------- */
+    strncpy(g_polled_cmd.request_id, rid, 47);
+    g_polled_cmd.request_id[47] = '\0';
+    strncpy(g_polled_cmd.cmd_type, type, 15);
+    g_polled_cmd.cmd_type[15] = '\0';
+    g_polled_cmd.command_id    = cid;
+    g_polled_cmd.ttl_sec       = ttl;
+    g_polled_cmd.expires_at_ms = exp;
+
+    rid_mark_seen(rid);
+    cJSON_Delete(root);
+    return 1;
 }
 
 // ---------- Capture & Upload (zero-copy) ----------
@@ -543,7 +674,7 @@ static char g_url[128];
 static char g_ct[128];
 static char g_resp[256];
 
-static void capture_and_upload(void) {
+static int capture_and_upload(void) {
     uint32_t heap_before = esp_get_free_heap_size();
     ESP_LOGI(TAG, "[CAP] Trigger=%s | Free heap=%" PRIu32, g_trigger_source, heap_before);
 
@@ -555,7 +686,8 @@ static void capture_and_upload(void) {
         ESP_LOGE(TAG, "[CAP] Camera returned NULL! heap=%" PRIu32 " �?skipping", esp_get_free_heap_size());
         led_pulse_red(1000);
         vTaskDelay(pdMS_TO_TICKS(200));
-        return;
+        g_last_upload_ok = false;
+        return 0;
     }
     ESP_LOGI(TAG, "[CAP] Photo: %zu bytes, heap=%" PRIu32, fb->len, esp_get_free_heap_size());
 
@@ -564,7 +696,8 @@ static void capture_and_upload(void) {
         ESP_LOGE(TAG, "[CAP] Photo too small (%zu bytes < 500), rejecting!", fb->len);
         esp_camera_fb_return(fb);
         led_pulse_red(1000);
-        return;
+        g_last_upload_ok = false;
+        return 0;
     }
 
     // Multipart body
@@ -593,7 +726,8 @@ static void capture_and_upload(void) {
         esp_camera_fb_return(fb);
         esp_http_client_cleanup(client);
         led_pulse_red(1000);
-        return;
+        g_last_upload_ok = false;
+        return 0;
     }
 
     int w = esp_http_client_write(client, trigger_field, trigger_len);
@@ -602,7 +736,8 @@ static void capture_and_upload(void) {
         esp_camera_fb_return(fb);
         esp_http_client_cleanup(client);
         led_pulse_red(1000);
-        return;
+        g_last_upload_ok = false;
+        return 0;
     }
 
     w = esp_http_client_write(client, g_part_hdr, hdr_len);
@@ -611,7 +746,8 @@ static void capture_and_upload(void) {
         esp_camera_fb_return(fb);
         esp_http_client_cleanup(client);
         led_pulse_red(1000);
-        return;
+        g_last_upload_ok = false;
+        return 0;
     }
 
     w = esp_http_client_write(client, (const char *)fb->buf, fb->len);
@@ -620,7 +756,8 @@ static void capture_and_upload(void) {
         esp_camera_fb_return(fb);
         esp_http_client_cleanup(client);
         led_pulse_red(1000);
-        return;
+        g_last_upload_ok = false;
+        return 0;
     }
 
     // *** Release frame buffer immediately after data sent ***
@@ -633,7 +770,8 @@ static void capture_and_upload(void) {
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
         led_pulse_red(1000);
-        return;
+        g_last_upload_ok = false;
+        return 0;
     }
 
     esp_http_client_fetch_headers(client);
@@ -650,11 +788,14 @@ static void capture_and_upload(void) {
     if (status_code == 200) {
         ESP_LOGI(TAG, "[OK] Upload HTTP 200!");
         led_flash_green(3);          // 3 green flashes = success
+        g_last_upload_ok = true;
     } else {
         ESP_LOGE(TAG, "[FAIL] HTTP %d, resp: %s", status_code, read_len > 0 ? g_resp : "(empty)");
         led_pulse_red(1000);          // 1s red = fail
+        g_last_upload_ok = false;
     }
     strcpy(g_trigger_source, "web");
+    return g_last_upload_ok ? 1 : 0;
 }
 
 // ---------- BLE Service (NimBLE) ----------
@@ -1023,7 +1164,7 @@ void app_main(void) {
                 g_capture_busy = true;
                 strcpy(g_trigger_source, "ble");
                 capture_and_upload();
-                g_ble_capture_ok = 1;
+                g_ble_capture_ok = g_last_upload_ok ? 1 : -1;
                 g_capture_busy = false;
                 xSemaphoreGive(g_capture_mutex);
                 strcpy(g_trigger_source, "web");
@@ -1033,17 +1174,26 @@ void app_main(void) {
             xSemaphoreGive(g_ble_done_sem);
         }
 
-        if (poll_server_for_task()) {
+        // ---- Server poll (Week15: idempotency) ----
+        int poll_ret = poll_server_for_task();
+        if (poll_ret > 0) {
             consecutive_failures = 0;
             last_capture_ms = pdTICKS_TO_MS(xTaskGetTickCount());  // also apply anti-thrash to web captures
+            ESP_LOGI(TAG, "[EXEC] execute cmd: rid=%s cid=%d type=%s",
+                     g_polled_cmd.request_id, g_polled_cmd.command_id, g_polled_cmd.cmd_type);
+
             g_capture_busy = true;   // pause IMU uploads during web capture too
-            capture_and_upload();
+            if (strcmp(g_polled_cmd.cmd_type, "capture") == 0) {
+                capture_and_upload();
+            }
+            // Send ACK back to server
+            send_command_ack(g_polled_cmd.request_id, g_polled_cmd.command_id,
+                             g_last_upload_ok ? "ok" : "fail");
             vTaskDelay(pdMS_TO_TICKS(2000));
             g_capture_busy = false;  // resume IMU uploads
-        } else {
-            if (loop_count % 60 == 0) {
-                ESP_LOGI(TAG, "[MAIN] Loop #%d, heap=%" PRIu32, (int)loop_count, esp_get_free_heap_size());
-            }
+        } else if (poll_ret < 0) {
+            // Poll HTTP error — not critical, just skip this cycle
+            ESP_LOGW(TAG, "[MAIN] Poll error (network hiccup), will retry next cycle");
         }
 
         if (!(xEventGroupGetBits(s_wifi_event_group) & WIFI_CONNECTED_BIT)) {
