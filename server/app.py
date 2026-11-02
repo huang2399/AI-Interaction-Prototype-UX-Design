@@ -4363,6 +4363,15 @@ def trigger_capture():
 
 @app.route('/api/device/ack', methods=['POST'])
 def device_ack():
+    """记物理按键 ACK / Week15 板端执行回报。"""
+    data = request.get_json(silent=True) or {}
+    rid = str(data.get("request_id") or "").strip()
+    status = str(data.get("status") or "").strip()
+    if rid and status:
+        # Week15: 板端 ACK，带 request_id / command_id / status
+        ack_device_command(rid, status)
+        return jsonify({"status": "ok"}), 200
+    # 否则走 legacy 前端 ACK 按钮路径（只清除 ack_needed 标记）
     with lock:
         task_state["ack_needed"] = False
         print("【ACK确认】用户已确认物理按键拍照")
@@ -4408,17 +4417,6 @@ def device_poll():
 
         return jsonify({"has_task": False, "server_time_ms": server_time_ms}), 200
 
-
-@app.route('/api/device/ack', methods=['POST'])
-def device_ack():
-    """Week15: board reports execution result for a delivered command."""
-    data = request.get_json(silent=True) or {}
-    rid = str(data.get("request_id") or "").strip()
-    status = str(data.get("status") or "").strip()
-    if not rid or not status:
-        return jsonify({"error": "missing request_id or status"}), 400
-    ack_device_command(rid, status)
-    return jsonify({"status": "ok"}), 200
 
 @app.route('/api/device/upload_photo', methods=['POST'])
 def upload_photo():
