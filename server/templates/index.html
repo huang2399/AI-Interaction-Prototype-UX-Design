@@ -3024,9 +3024,12 @@ function netApply(d, force){
 function loadNetwork(manual){
   if (_netBusy || _netPosting) return;
   _netBusy = true;
-  fetch('/api/network/status')
+  const ctrl = new AbortController();
+  const timer = setTimeout(function(){ ctrl.abort(); }, 8000);  // 8s 超时，防止 fetch 永久挂起
+  fetch('/api/network/status', {signal: ctrl.signal})
     .then(r => r.json().then(j => ({code: r.status, j: j})).catch(() => ({code: r.status, j: null})))
     .then(function(res){
+      clearTimeout(timer);
       _netBusy = false;
       if (res.code !== 200 || !res.j){
         netErr('❌ 读取网络状态失败（HTTP ' + res.code + '）' + netErrHint());
@@ -3036,9 +3039,14 @@ function loadNetwork(manual){
       netApply(res.j, !!manual);
       if (manual) showToast('ok', '已重新读取网络状态（' + netStateLabel(res.j) + '）');
     })
-    .catch(function(){
+    .catch(function(err){
+      clearTimeout(timer);
       _netBusy = false;
-      netErr('❌ 读取网络状态失败：后端不可达' + netErrHint());
+      if (err && err.name === 'AbortError'){
+        netErr('❌ 读取网络状态超时（8s 无响应）—— 请检查后端是否正常运行' + netErrHint());
+      } else {
+        netErr('❌ 读取网络状态失败：后端不可达' + netErrHint());
+      }
     });
 }
 function netSetBtns(busy){
@@ -3241,7 +3249,18 @@ document.addEventListener('touchstart', function(e){
   _netPointerDown = !!(t && t.closest && t.closest('#net_card'));
 }, {passive: true});
 document.addEventListener('touchend', function(){ _netPointerDown = false; });
-loadNetwork(true);                              // week14: 首帧立刻取一次（不必等 2s）
+
+// week14: 首帧取一次（setTimeout 0 让函数定义全部完成后再发起，避免某些浏览器提早执行导致回调未就绪）
+setTimeout(function(){ loadNetwork(true); }, 0);
+
+// week14: 看门狗——10s 内若卡片仍为初始态，则主动报错（防止 fetch 永久挂起导致 UI 永远卡死）
+setTimeout(function(){
+  const hl = $('net_headline');
+  if (hl && hl.innerText.indexOf('正在读取') !== -1){
+    netErr('❌ 网络状态首次读取未完成（可能 fetch 超时或 JS 被阻塞）—— 按钮仍然可用，可点击重新读取重试');
+  }
+}, 10000);
+
 setInterval(loadNetwork, NET_POLL_MS);          // week14: 每 2 秒同步一次网络 / 补传快照
 
 // __W14JS_END__
