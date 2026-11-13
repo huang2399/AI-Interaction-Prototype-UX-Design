@@ -14,11 +14,11 @@ try:
         _dashscope_available = True
         print(f"【语音】DashScope SDK 已初始化 (key: {DASHSCOPE_API_KEY[:4]}****{DASHSCOPE_API_KEY[-4:] if len(DASHSCOPE_API_KEY)>=8 else '---'})")
     else:
-        print("【语音】⚠ DASHSCOPE_API_KEY 未设置，语音功能不可用")
+        print("【语音】[!] DASHSCOPE_API_KEY 未设置，语音功能不可用")
 except ImportError:
-    print("【语音】⚠ dashscope 未安装，请执行 pip install dashscope")
+    print("【语音】[!] dashscope 未安装，请执行 pip install dashscope")
 except Exception as e:
-    print(f"【语音】⚠ DashScope 初始化失败: {e}")
+    print(f"【语音】[!] DashScope 初始化失败: {e}")
 
 VOICE_DIR = os.path.join(os.path.dirname(__file__), 'static', 'voice')
 os.makedirs(VOICE_DIR, exist_ok=True)
@@ -108,7 +108,7 @@ try:
 except ImportError:
     _np = None
     _NP_AVAILABLE = False
-    print("【视觉推理】⚠ 未安装 NumPy，/api/infer_image 将返回 error（pip install numpy 可启用）")
+    print("【视觉推理】[!] 未安装 NumPy，/api/infer_image 将返回 error（pip install numpy 可启用）")
 
 try:
     import cv2 as _cv2
@@ -6067,7 +6067,7 @@ if __name__ == '__main__':
     print(f"   Model   : {LLM_MODEL}")
     print(f"   Base URL: {LLM_BASE_URL}")
     print(f"   API Key : {key_display}")
-    print(f"   Ready   : {'✅ 可用' if key_ok else '❌ 缺少 API Key'}")
+    print(f"   Ready   : {'[OK] 可用' if key_ok else '[!!] 缺少 API Key'}")
     print("=" * 55)
     net_startup_check()      # week14: 如实汇报本地缓存队列；上次断网遗留的待发送数据 → 启动即补传
     app.run(host='0.0.0.0', port=5000, threaded=True)
