@@ -6054,6 +6054,11 @@ def index():
     return render_template('index.html')
 
 
+@app.route('/minimal_test')
+def minimal_test():
+    return render_template('minimal_test.html')
+
+
 if __name__ == '__main__':
     # Startup diagnostic: print LLM configuration
     key_ok = bool(LLM_API_KEY)

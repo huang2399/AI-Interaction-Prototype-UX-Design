@@ -2281,8 +2281,7 @@ function refresh(){
   }).catch(()=>{});
 }
 setInterval(()=>{ $('clock').innerText=fmtClock(Date.now()/1000); }, 1000);
-initChart(); updateImu(); refresh(); renderCaptureState(); renderAiPanel();   // week7/8: 采集面板 + AI 面板初始化
-promptTtsInit(); renderPromptLine();                                        // week9: 主动询问状态行 + 浏览器 TTS 开关
+// week7/8/9 init calls moved to DOMContentLoaded block at end of script
 setInterval(updateImu, 1000);
 setInterval(refresh, 2000);
 
@@ -2596,7 +2595,7 @@ document.addEventListener('touchstart', function(e){
   _ctxPointerDown = !!(t && t.closest && t.closest('#ctx_card'));
 }, {passive: true});
 document.addEventListener('touchend', function(){ _ctxPointerDown = false; });
-pollContext();                                     // week11: 首帧立刻取一次（不必等 2s）
+// pollContext initial call moved to DOMContentLoaded block at end of script
 setInterval(pollContext, CTX_POLL_MS);             // week11: 每 2 秒刷新三层上下文
 
 // ============ Week12: 交互提醒偏好（用户偏好设置 · 记住用户选择 · 版本化 · 可回退） ============
@@ -2776,7 +2775,7 @@ document.addEventListener('touchstart', function(e){
   _prefPointerDown = !!(t && t.closest && t.closest('#pref_card'));
 }, {passive: true});
 document.addEventListener('touchend', function(){ _prefPointerDown = false; });
-loadPreferences(true);                                  // week12: 首帧立刻取一次（不必等 2s）
+// loadPreferences initial call moved to DOMContentLoaded block at end of script
 setInterval(loadPreferences, PREF_POLL_MS);             // week12: 每 2 秒同步一次偏好快照
 
 // 面板渲染（全部取后端原文；前端只负责排版与状态标注）
@@ -3754,6 +3753,19 @@ function encodeWav(samples, sampleRate){
   }
   return buf;
 }
+
+// ============ DOMContentLoaded: 所有顶层初始化调用集中在此，避免 DOM 未就绪导致 JS 崩溃 ============
+document.addEventListener('DOMContentLoaded', function(){
+  initChart();                                    // week7: ECharts / Canvas fallback 初始化
+  updateImu();                                    // week7: 首帧 IMU 数据取一次
+  refresh();                                      // week7: 首帧 status + photos 取一次
+  renderCaptureState();                           // week7: 采集状态渲染
+  renderAiPanel();                                // week8: AI 面板初始化
+  promptTtsInit();                                // week9: 浏览器 TTS 语音库初始化
+  renderPromptLine();                             // week9: 主动询问状态行初始化
+  pollContext();                                  // week11: 首帧系统上下文取一次
+  loadPreferences(true);                          // week12: 首帧偏好快照取一次
+});
 </script>
 </body>
 </html>

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Minimal JS Test</title>
+<style>
+  body{font-family:Consolas,monospace;background:#0f172a;color:#e2e8f0;padding:2em;}
+  .card{border:1px solid #334155;border-radius:12px;padding:16px;margin:10px 0;background:#1e293b;}
+  .card h3{margin:0 0 8px;font-size:14px;color:#94a3b8;}
+  .ok{color:#34d399;}.err{color:#f87171;}.warn{color:#fbbf24;}
+  button{margin:4px;padding:6px 12px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#e2e8f0;cursor:pointer;}
+  button:hover{background:#334155;}
+  .log{background:#000;color:#22d3ee;padding:12px;border-radius:8px;font-size:12px;max-height:300px;overflow-y:auto;white-space:pre-wrap;}
+</style>
+</head>
+<body>
+<h2>Minimal JS Skeleton Test</h2>
+<div class="card">
+  <h3>1. DOM Readiness</h3>
+  <div id="dom_status">checking...</div>
+</div>
+<div class="card">
+  <h3>2. AbortController + fetch</h3>
+  <div id="fetch_status">not yet</div>
+  <button onclick="testFetch()">Test fetch /api/network/status</button>
+  <button onclick="testAbort()">Test AbortController timeout</button>
+</div>
+<div class="card">
+  <h3>3. Button binding (simulating index.html structure)</h3>
+  <button id="upload_btn" onclick="uploadClick()">Upload File (inline onclick)</button>
+  <input type="file" id="file_input" style="display:none" onchange="fileSelected(event)">
+  <div id="file_status">not clicked</div>
+</div>
+<div class="card">
+  <h3>4. setTimeout / setInterval / Watchdog</h3>
+  <div id="timer_status">not started</div>
+</div>
+<div class="card">
+  <h3>5. Log</h3>
+  <div class="log" id="log">[init] Test started at: " + new Date().toISOString() + "\n</div>
+</div>
+
+<script>
+// --- Minimal replicas of index.html patterns ---
+const $ = id => document.getElementById(id);
+
+function log(msg) {
+  var l = $('log');
+  l.textContent += '[' + new Date().toISOString().slice(11, 23) + '] ' + msg + '\n';
+  l.scrollTop = l.scrollHeight;
+}
+
+// --- Define functions globally (mimics index.html) ---
+function uploadClick() {
+  log('uploadClick() called - clicking hidden file input');
+  var inp = $('file_input');
+  if (inp) { inp.click(); $('file_status').textContent = 'File dialog should now be open.'; }
+  else { $('file_status').textContent = 'ERROR: file_input not found'; }
+}
+function fileSelected(ev) {
+  var f = ev.target.files[0];
+  log('fileSelected: ' + (f ? f.name : 'cancelled'));
+  $('file_status').textContent = f ? ('Selected: ' + f.name) : 'File dialog cancelled';
+}
+function testFetch() {
+  log('testFetch: sending to /api/network/status');
+  fetch('/api/network/status')
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      log('fetch OK: mode=' + (j.mode || '?') + ' pending=' + (j.counters ? j.counters.queued : '?'));
+      $('fetch_status').innerHTML = '<span class="ok">OK</span> mode:' + (j.mode || '?');
+    })
+    .catch(function(e){
+      log('fetch FAIL: ' + e.message);
+      $('fetch_status').innerHTML = '<span class="err">FAIL: ' + e.message + '</span>';
+    });
+}
+function testAbort() {
+  log('testAbort: 3s timeout fetch');
+  var ctrl = new AbortController();
+  var t = setTimeout(function(){ ctrl.abort(); log('testAbort: ABORTED after 3s'); }, 3000);
+  $('fetch_status').textContent = 'fetching with 3s timeout...';
+  fetch('/api/network/status', {signal: ctrl.signal})
+    .then(function(r){ clearTimeout(t); return r.json(); })
+    .then(function(j){ log('testAbort: completed before timeout, mode=' + (j.mode||'?')); })
+    .catch(function(e){
+      clearTimeout(t);
+      if (e.name === 'AbortError') log('testAbort: caught AbortError (expected)');
+      else log('testAbort: OTHER error: ' + e.message);
+    });
+}
+
+// --- Top-level init (simulating index.html line ~2284) ---
+log('Top-level code executing...');
+$('dom_status').innerHTML = '<span class="ok">PASS</span> document.getElementById works';
+
+// --- Watchdog test ---
+$('timer_status').textContent = 'Watchdog armed (10s)';
+setTimeout(function(){
+  if ($('timer_status').textContent.indexOf('10s') !== -1 || $('timer_status').textContent.indexOf('Watchdog') !== -1) {
+    $('timer_status').innerHTML = '<span class="warn">WATCHDOG FIRED</span> (expected: timer test completed within 10s, yet watchdog saw old text)';
+  }
+}, 10000);
+setTimeout(function(){
+  $('timer_status').innerHTML = '<span class="ok">OK</span> setTimeout/clearTimeout works';
+  log('Timer test completed');
+  setInterval(function(){ log('Interval tick (every 3s)'); }, 3000);
+}, 1500);
+
+log('Top-level init DONE. Page should be fully interactive.');
+</script>
+</body>
+</html>
