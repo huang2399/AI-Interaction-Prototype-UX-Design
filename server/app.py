@@ -39,6 +39,55 @@ if not os.path.exists(LEDGER_FILE) and os.path.exists(_LEGACY_LEDGER_FILE):
 MIN_PHOTO_SIZE = 500  # reject images smaller than 500 bytes (corrupt/empty)
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
+# ---------------- Week16: Operation Log (user testing instrumentation) ----------------
+# Structured log for user-facing operations: capture trigger/completion, network toggle.
+# Format: timestamp_iso | operation | result | duration_ms | detail
+OP_LOG_FILE = os.path.join(_BASE_DIR, 'operation.log')
+_op_log_lock = threading.Lock()
+_op_capture_start = {}   # rid -> (start_time_ms, source)  用于计算抓拍耗时
+
+def op_log(op, result, duration_ms=0, detail=''):
+    """写入一条结构化操作日志到 server/operation.log（绝对路径追加模式）。
+       无论写盘成功与否，同时输出到控制台（stdout）作为 fallback。
+       op: 'capture_trigger', 'capture_complete', 'capture_fail', 'offline', 'restore'
+       result: 'success', 'failed', 'waiting', 'locked'
+    """
+    ts = time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime())
+    line = f"{ts} | {op} | {result} | {duration_ms} | {detail}"
+    # 1) 总是输出到控制台，确保即使文件写失败也能看到
+    full_line = line + "\n"
+    # 2) 写入文件（绝对路径，追加模式 + flush）
+    try:
+        with _op_log_lock:
+            with open(OP_LOG_FILE, 'a', encoding='utf-8') as f:
+                f.write(full_line)
+                f.flush()
+        print(f"[OP_LOG] {line}", flush=True)
+    except Exception as e:
+        # 写盘失败时打印错误原因，然后只做控制台 fallback
+        import sys
+        print(f"[OP_LOG] {line}", flush=True)
+        print(f"[OP_LOG_ERROR] 写盘失败 path={OP_LOG_FILE} err={e}", file=sys.stderr, flush=True)
+
+def op_capture_start(rid, source='web'):
+    """记录抓拍起始时间（供 upload_photo 计算耗时）。"""
+    with _op_log_lock:
+        _op_capture_start[rid] = (int(time.time() * 1000), source)
+
+def op_capture_end(rid, success=True, detail=''):
+    """抓拍结束（收到照片 / 失败）：计算耗时并写 log。"""
+    with _op_log_lock:
+        start_entry = _op_capture_start.pop(rid, None)
+    if start_entry:
+        start_ms, source = start_entry
+        duration_ms = max(0, int(time.time() * 1000) - start_ms)
+        op = 'capture_complete' if success else 'capture_fail'
+        result = 'success' if success else 'failed'
+        op_log(op, result, duration_ms, f"source={source} | rid={rid} | {detail}")
+    else:
+        # 无起始记录（例如板端主动上传）：也记一条，但耗时为 0
+        op_log('capture_upload', 'success' if success else 'failed', 0, f"rid={rid} | {detail}")
+
 # ---------------- week7: 按需单张采集（One-Shot Capture）门限 ----------------
 # 任务书要求：
 #   1) 点击抓拍后状态必须精确到 PENDING → ACCEPTED → “采集中...”，超过 10s 未收到
@@ -3032,7 +3081,9 @@ def api_network_toggle():
 
     入参 JSON（可省略）：{"offline": true|false} 或 {"action": "offline"|"online"}；
     都不给 → 直接翻转当前状态。恢复网络时自动启动后台补传线程（按原始采集时间升序）。"""
+    op_log('network_toggle', 'attempt', 0, '>>> ENTER /api/network/toggle')  # week16: 入口无条件记录
     d = request.get_json(silent=True) or {}
+    t_start = time.time()
     raw = d.get("offline", request.args.get("offline"))
     action = str(d.get("action") or request.args.get("action") or "").strip().lower()
     if raw is None and action:
@@ -3051,7 +3102,7 @@ def api_network_toggle():
         target = bool(raw)
     prev = net_set_offline(target, reason="api/toggle")
     changed = (prev != target)
-    started, rmsg = False, None
+    started, rmsg, waiting = False, None, 0
     if changed and not target:
         with network_lock:
             waiting = len([it for it in network_state["pending"] if it.get("status") == "pending_upload"])
@@ -3064,6 +3115,9 @@ def api_network_toggle():
     payload["msg"] = ("已切到模拟断网：新采集将进本地队列（本地已保存 · 远端待接收）" if target else
                       ("已恢复网络：远端投递通道可用"
                        + ("，后台补传线程已启动" if started else "（队列为空，无需补传）")))
+    duration_ms = int((time.time() - t_start) * 1000)
+    op = 'offline' if target else 'restore'
+    op_log(op, 'success', duration_ms, f'changed={changed} | waiting={waiting}')
     return jsonify(payload), 200
 
 
@@ -4303,6 +4357,7 @@ def submit_prompt_action(action, prompt_id=None, request_id=None, filename=None,
 @app.route('/api/trigger_capture', methods=['POST'])
 def trigger_capture():
     """week7 单张采集入口（网页“立即抓拍”按钮）。
+    op_log('capture_trigger', 'attempt', 0, '>>> ENTER /api/trigger_capture')  # week16: 入口无条件记录
       1) 被锁定（连续 2 次未取得有效采集）→ 423 + 剩余秒数，前端提示“设备离线，抓拍已锁定”；
       2) 设备未联机 → 如实报失败并计入连续失败（绝不下发一个假任务让界面糊弄过去）；
       3) 上一次采集还没结束 → 409 busy，保证“每次抓拍 = 一次真实硬件采集”；
@@ -4318,6 +4373,7 @@ def trigger_capture():
     gate = _capture_gate_state()
     if gate["locked"]:
         print(f"【抓拍锁定】拒绝下发（剩余 {gate['locked_remaining']:.0f}s）request_id={rid}")
+        op_log('capture_trigger', 'locked', 0, f'rid={rid} | source={source} | 抓拍已锁定(剩余{gate["locked_remaining"]:.0f}s)')
         return jsonify({"status": "locked", "ok": False, "request_id": rid,
                         "locked": True, "retry_after": gate["locked_remaining"],
                         "lock_seconds": gate["lock_seconds"],
@@ -4329,6 +4385,7 @@ def trigger_capture():
     online = bool(ip and seen and (time.time() - seen) < 60)
     if not online:
         detail = "设备未联机（最近一次心跳超过 60s 或从未连接），未下发指令"
+        op_log('capture_trigger', 'failed', 0, f'rid={rid} | source={source} | 设备未联机')
         with lock:
             task_state.update({"task_id": None, "status": "FAIL", "fail_reason": "offline",
                                "request_id": rid, "trigger_source": source,
@@ -4341,6 +4398,7 @@ def trigger_capture():
         if gate2["locked"]:
             # 本次失败刚好触发第 2 次连续失败 → 同一条响应里就把锁定状态交给前端
             print(f"【抓拍锁定】失败次数达 {COLLECT_LOCK_FAILS} → 立即锁定并通知前端")
+            op_log('capture_trigger', 'locked', 0, f'rid={rid} | source={source} | 连续失败触发锁定')
             return jsonify({"status": "locked", "ok": False, "request_id": rid,
                             "locked": True, "retry_after": gate2["locked_remaining"],
                             "lock_seconds": gate2["lock_seconds"],
@@ -4352,10 +4410,12 @@ def trigger_capture():
 
     ok, tid = create_capture_task(source, rid, retake_of=retake_of, prompt_id=prompt_id)
     if not ok:
+        op_log('capture_trigger', 'waiting', 0, f'rid={rid} | source={source} | 上一次采集未结束')
         return jsonify({"status": "busy", "ok": False, "request_id": rid,
                         "msg": "⏳ 上一次采集尚未结束，请稍候",
                         "capture": _capture_public()}), 409
 
+    op_capture_start(rid, source)
     return jsonify({"status": "ok", "ok": True, "task_id": tid, "request_id": rid,
                     "state": "PENDING", "timeout_s": CAPTURE_TIMEOUT_SECONDS,
                     "retake_of": retake_of, "prompt_id": prompt_id,
@@ -4447,12 +4507,14 @@ def upload_photo():
                                    or request.form.get('captured_at_ms'))
 
     if 'image' not in request.files:
+        op_capture_end(rid, False, '缺少 image 分片')
         _capture_failure("device_error", "设备返回错误：缺少 image 分片", rid, tid, trigger,
                          int(now * 1000), unusable=True, collected_ms=collected_ms)
         return jsonify({"error": "No image part", "request_id": rid, "blocked": True,
                         "unusable": True}), 400
     file = request.files['image']
     if file.filename == '':
+        op_capture_end(rid, False, '文件名称为空')
         _capture_failure("device_error", "设备返回错误：文件名称为空", rid, tid, trigger,
                          int(now * 1000), unusable=True, collected_ms=collected_ms)
         return jsonify({"error": "No selected file", "request_id": rid, "blocked": True,
@@ -4465,6 +4527,7 @@ def upload_photo():
 
     if file_size < MIN_PHOTO_SIZE:
         detail = f"设备返回错误：图像仅 {file_size} 字节（<{MIN_PHOTO_SIZE}B，空帧/镜头遮挡）"
+        op_capture_end(rid, False, f'空帧/镜头遮挡(size={file_size}B)')
         print(f"【告警】拒绝保存无效文件: {file.filename}, 大小仅 {file_size} 字节 (阈值 {MIN_PHOTO_SIZE})")
         _capture_failure("empty_image", detail, rid, tid, trigger, int(now * 1000),
                          unusable=True, collected_ms=collected_ms)
@@ -4477,6 +4540,7 @@ def upload_photo():
     file.seek(0)
     if header[:2] != b'\xff\xd8':
         detail = f"设备返回错误：非 JPEG 数据（头部 {header.hex()}）"
+        op_capture_end(rid, False, f'非JPEG数据(头部{header.hex()})')
         print(f"【告警】非JPEG文件，拒绝保存: {file.filename}, 头部: {header.hex()}")
         _capture_failure("device_error", detail, rid, tid, trigger, int(now * 1000),
                          unusable=True, collected_ms=collected_ms)
@@ -4523,6 +4587,7 @@ def upload_photo():
                        "ts_ms": ms, "detail": detail},
         })
         ack_device_command(rid, "ok")  # Week15
+        op_capture_end(rid, True, f'file={filename} size={actual_size}')
         print(f"【任务完成】收到设备照片: {filename} ({actual_size} bytes, "
               f"触发源: {trigger}, request_id: {rid})")
 
