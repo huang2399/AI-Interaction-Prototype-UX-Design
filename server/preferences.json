@@ -10,43 +10,6 @@
   "history": [],
   "events": [
     {
-      "id": "pe_1794538151380_80",
-      "ts_ms": 1794538151380,
-      "time": "10:49:11",
-      "kind": "decision",
-      "text": "决定不弹窗（用户已处理该画面：confirmed_retake）",
-      "detail": null,
-      "request_id": "cap_web_1794538111398_wp68ic",
-      "dedup_key": "dec|cap_web_1794538111398_wp68ic|handled",
-      "config_version": "v1",
-      "preference": "low_conf_only",
-      "action": "handled"
-    },
-    {
-      "id": "pe_1794538155393_80",
-      "ts_ms": 1794538155393,
-      "time": "10:49:15",
-      "kind": "capture_verdict",
-      "text": "触发抓拍失败/画面不可用（no_image）",
-      "detail": "request_id=cap_web_1794538111398_wp68ic",
-      "request_id": "cap_web_1794538111398_wp68ic",
-      "dedup_key": "verdict|cap_web_1794538111398_wp68ic|no_image",
-      "config_version": "v1",
-      "preference": "low_conf_only"
-    },
-    {
-      "id": "pe_1794538155393_80",
-      "ts_ms": 1794538155393,
-      "time": "10:49:15",
-      "kind": "pref_check",
-      "text": "系统检查偏好：配置 v1「仅在置信度极低时提醒」（来源：系统默认）",
-      "detail": "弹窗之前必查：preference=low_conf_only → popup=是",
-      "request_id": "cap_web_1794538111398_wp68ic",
-      "dedup_key": "check|cap_web_1794538111398_wp68ic",
-      "config_version": "v1",
-      "preference": "low_conf_only"
-    },
-    {
       "id": "pe_1794538155393_80",
       "ts_ms": 1794538155393,
       "time": "10:49:15",
@@ -997,6 +960,43 @@
       "config_version": "v1",
       "preference": "low_conf_only",
       "action": "handled"
+    },
+    {
+      "id": "pe_1794538448369_80",
+      "ts_ms": 1794538448369,
+      "time": "10:54:08",
+      "kind": "capture_verdict",
+      "text": "触发抓拍失败/画面不可用（no_image）",
+      "detail": "request_id=cap_web_1794538200253_f87ipu",
+      "request_id": "cap_web_1794538200253_f87ipu",
+      "dedup_key": "verdict|cap_web_1794538200253_f87ipu|no_image",
+      "config_version": "v1",
+      "preference": "low_conf_only"
+    },
+    {
+      "id": "pe_1794538448369_80",
+      "ts_ms": 1794538448369,
+      "time": "10:54:08",
+      "kind": "pref_check",
+      "text": "系统检查偏好：配置 v1「仅在置信度极低时提醒」（来源：系统默认）",
+      "detail": "弹窗之前必查：preference=low_conf_only → popup=是",
+      "request_id": "cap_web_1794538200253_f87ipu",
+      "dedup_key": "check|cap_web_1794538200253_f87ipu",
+      "config_version": "v1",
+      "preference": "low_conf_only"
+    },
+    {
+      "id": "pe_1794538448369_80",
+      "ts_ms": 1794538448369,
+      "time": "10:54:08",
+      "kind": "decision",
+      "text": "决定不弹窗（用户已处理该画面：ignored_retake）",
+      "detail": null,
+      "request_id": "cap_web_1794538200253_f87ipu",
+      "dedup_key": "dec|cap_web_1794538200253_f87ipu|handled",
+      "config_version": "v1",
+      "preference": "low_conf_only",
+      "action": "handled"
     }
   ],
   "memory": {
@@ -1006,8 +1006,8 @@
     "answered_question": 2
   },
   "last_decision": {
-    "ts_ms": 1794538388361,
-    "time": "10:53:08",
+    "ts_ms": 1794538448369,
+    "time": "10:54:08",
     "request_id": "cap_web_1794538200253_f87ipu",
     "stage": "api",
     "verdict_reason": "no_image",
@@ -1018,23 +1018,23 @@
     "decision": "决定不弹窗（用户已处理该画面：ignored_retake）",
     "chain": [
       {
-        "time": "10:53:08",
+        "time": "10:54:08",
         "text": "沿用系统默认配置 v1（无修改记录）"
       },
       {
-        "time": "10:53:08",
+        "time": "10:54:08",
         "text": "触发抓拍失败/画面不可用（no_image）"
       },
       {
-        "time": "10:53:08",
+        "time": "10:54:08",
         "text": "系统检查偏好：配置 v1「仅在置信度极低时提醒」（来源：系统默认）"
       },
       {
-        "time": "10:53:08",
+        "time": "10:54:08",
         "text": "决定不弹窗（用户已处理该画面：ignored_retake）"
       }
     ],
-    "chain_text": "10:53:08 沿用系统默认配置 v1（无修改记录） → 10:53:08 触发抓拍失败/画面不可用（no_image） → 10:53:08 系统检查偏好：配置 v1「仅在置信度极低时提醒」（来源：系统默认） → 10:53:08 决定不弹窗（用户已处理该画面：ignored_retake）"
+    "chain_text": "10:54:08 沿用系统默认配置 v1（无修改记录） → 10:54:08 触发抓拍失败/画面不可用（no_image） → 10:54:08 系统检查偏好：配置 v1「仅在置信度极低时提醒」（来源：系统默认） → 10:54:08 决定不弹窗（用户已处理该画面：ignored_retake）"
   },
-  "saved_at": "10:53:08"
+  "saved_at": "10:54:08"
 }
