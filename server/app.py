@@ -1,6 +1,42 @@
+# ---- VPS offline deployment: prefer locally vendored wheels under ./packages ----
+import sys, os; sys.path.append(os.path.join(os.path.dirname(__file__), 'packages'))
+
 from flask import Flask, request, jsonify, send_from_directory, render_template
 import time, threading, os, glob, json, math, random, re, tempfile, uuid
 from collections import deque
+
+# ---- 只读文件系统兼容：平台运行时常把应用目录挂载为只读 ----
+# 若首选目录不可写，自动回退到 /tmp 下，保证照片/台账/日志/偏好写入不再 500。
+_RW_FALLBACK = os.path.join(tempfile.gettempdir(), 'imu_web_demo_data')
+
+def _writable_dir(path):
+    try:
+        os.makedirs(path, exist_ok=True)
+        probe = os.path.join(path, '.__wtest')
+        with open(probe, 'w') as _f:
+            _f.write('x')
+        os.remove(probe)
+        return path
+    except Exception:
+        fb = os.path.join(_RW_FALLBACK, 'photos')
+        os.makedirs(fb, exist_ok=True)
+        print(f"[Writable] 只读目录 {path} -> 回退 {fb}", flush=True)
+        return fb
+
+def _writable_file(path):
+    parent = os.path.dirname(path)
+    try:
+        os.makedirs(parent, exist_ok=True)
+        probe = os.path.join(parent, '.__wtest')
+        with open(probe, 'w') as _f:
+            _f.write('x')
+        os.remove(probe)
+        return path
+    except Exception:
+        os.makedirs(_RW_FALLBACK, exist_ok=True)
+        fb = os.path.join(_RW_FALLBACK, os.path.basename(path))
+        print(f"[Writable] 只读文件 {path} -> 回退 {fb}", flush=True)
+        return fb
 
 # ---- DashScope (Aliyun Bailian) for ASR + TTS ----
 DASHSCOPE_API_KEY = os.environ.get("DASHSCOPE_API_KEY", "")
@@ -14,14 +50,13 @@ try:
         _dashscope_available = True
         print(f"【语音】DashScope SDK 已初始化 (key: {DASHSCOPE_API_KEY[:4]}****{DASHSCOPE_API_KEY[-4:] if len(DASHSCOPE_API_KEY)>=8 else '---'})")
     else:
-        print("【语音】⚠ DASHSCOPE_API_KEY 未设置，语音功能不可用")
+        print("【语音】[!] DASHSCOPE_API_KEY 未设置，语音功能不可用")
 except ImportError:
-    print("【语音】⚠ dashscope 未安装，请执行 pip install dashscope")
+    print("【语音】[!] dashscope 未安装，请执行 pip install dashscope")
 except Exception as e:
-    print(f"【语音】⚠ DashScope 初始化失败: {e}")
+    print(f"【语音】[!] DashScope 初始化失败: {e}")
 
-VOICE_DIR = os.path.join(os.path.dirname(__file__), 'static', 'voice')
-os.makedirs(VOICE_DIR, exist_ok=True)
+VOICE_DIR = _writable_dir(os.path.join(os.path.dirname(__file__), 'static', 'voice'))
 
 app = Flask(__name__)
 # Photo storage is resolved relative to this file so the app keeps working when
@@ -30,14 +65,67 @@ _BASE_DIR = os.path.dirname(os.path.abspath(__file__))      # <repo>/server
 _PROJECT_DIR = os.path.dirname(_BASE_DIR)                   # <repo>
 _LEGACY_PHOTO_DIR = r'D:\esp_project\imu_web_demo\photos'
 _LEGACY_LEDGER_FILE = r'D:\esp_project\imu_web_demo\server\photos_ledger.json'
-UPLOAD_FOLDER = os.path.join(_PROJECT_DIR, 'photos')
+# 历史照片目录（只读区也要能读）：即使写入回退到 /tmp，仍要能看到部署前上传的旧照片
+HISTORY_PHOTO_DIR = os.path.join(_PROJECT_DIR, 'photos')
+UPLOAD_FOLDER = _writable_dir(HISTORY_PHOTO_DIR)
 if not os.path.isdir(UPLOAD_FOLDER) and os.path.isdir(_LEGACY_PHOTO_DIR):
-    UPLOAD_FOLDER = _LEGACY_PHOTO_DIR                       # keep serving old data
-LEDGER_FILE = os.path.join(_BASE_DIR, 'photos_ledger.json')
-if not os.path.exists(LEDGER_FILE) and os.path.exists(_LEGACY_LEDGER_FILE):
-    LEDGER_FILE = _LEGACY_LEDGER_FILE
+    UPLOAD_FOLDER = _writable_dir(_LEGACY_PHOTO_DIR)        # keep serving old data
+PHOTO_DIRS = list(dict.fromkeys([UPLOAD_FOLDER, HISTORY_PHOTO_DIR, _LEGACY_PHOTO_DIR]))
+LEDGER_FILE = _writable_file(os.path.join(_BASE_DIR, 'photos_ledger.json'))
+if (LEDGER_FILE == os.path.join(_BASE_DIR, 'photos_ledger.json')
+        and not os.path.exists(LEDGER_FILE) and os.path.exists(_LEGACY_LEDGER_FILE)):
+    LEDGER_FILE = _writable_file(_LEGACY_LEDGER_FILE)
 MIN_PHOTO_SIZE = 500  # reject images smaller than 500 bytes (corrupt/empty)
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+
+# ---------------- Week16: Operation Log (user testing instrumentation) ----------------
+# Structured log for user-facing operations: capture trigger/completion, network toggle.
+# Format: timestamp_iso | operation | result | duration_ms | detail
+OP_LOG_FILE = _writable_file(os.path.join(_BASE_DIR, 'operation.log'))
+_op_log_lock = threading.Lock()
+_op_capture_start = {}   # rid -> (start_time_ms, source)  用于计算抓拍耗时
+
+def op_log(op, result, duration_ms=0, detail=''):
+    """写入一条结构化操作日志到 server/operation.log（绝对路径追加模式）。
+       无论写盘成功与否，同时输出到控制台（stdout）作为 fallback。
+       op: 'capture_trigger', 'capture_complete', 'capture_fail', 'offline', 'restore'
+       result: 'success', 'failed', 'waiting', 'locked'
+    """
+    ts = time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime())
+    line = f"{ts} | {op} | {result} | {duration_ms} | {detail}"
+    # 1) 总是输出到控制台，确保即使文件写失败也能看到
+    full_line = line + "\n"
+    # 2) 写入文件（绝对路径，追加模式 + flush）
+    try:
+        with _op_log_lock:
+            with open(OP_LOG_FILE, 'a', encoding='utf-8') as f:
+                f.write(full_line)
+                f.flush()
+        print(f"[OP_LOG] {line}", flush=True)
+    except Exception as e:
+        # 写盘失败时打印错误原因，然后只做控制台 fallback
+        import sys
+        print(f"[OP_LOG] {line}", flush=True)
+        print(f"[OP_LOG_ERROR] 写盘失败 path={OP_LOG_FILE} err={e}", file=sys.stderr, flush=True)
+
+def op_capture_start(rid, source='web'):
+    """记录抓拍起始时间（供 upload_photo 计算耗时）。"""
+    with _op_log_lock:
+        _op_capture_start[rid] = (int(time.time() * 1000), source)
+
+def op_capture_end(rid, success=True, detail=''):
+    """抓拍结束（收到照片 / 失败）：计算耗时并写 log。"""
+    with _op_log_lock:
+        start_entry = _op_capture_start.pop(rid, None)
+    if start_entry:
+        start_ms, source = start_entry
+        duration_ms = max(0, int(time.time() * 1000) - start_ms)
+        op = 'capture_complete' if success else 'capture_fail'
+        result = 'success' if success else 'failed'
+        op_log(op, result, duration_ms, f"source={source} | rid={rid} | {detail}")
+    else:
+        # 无起始记录（例如板端主动上传）：也记一条，但耗时为 0
+        op_log('capture_upload', 'success' if success else 'failed', 0, f"rid={rid} | {detail}")
 
 # ---------------- week7: 按需单张采集（One-Shot Capture）门限 ----------------
 # 任务书要求：
@@ -108,7 +196,7 @@ try:
 except ImportError:
     _np = None
     _NP_AVAILABLE = False
-    print("【视觉推理】⚠ 未安装 NumPy，/api/infer_image 将返回 error（pip install numpy 可启用）")
+    print("【视觉推理】[!] 未安装 NumPy，/api/infer_image 将返回 error（pip install numpy 可启用）")
 
 try:
     import cv2 as _cv2
@@ -1844,9 +1932,9 @@ def api_context_answer():
 #   * 后端唯一权威：/api/prompt_check 在【弹窗之前】必须先查这份偏好 —— never_ask ⇒ 只亮黄条 + 后台记录，绝不弹窗；
 #   * 与既有防打扰策略的关系写死在 payload.effect 里：never_ask 连 week11 追问也一并关闭（只展示不追问），
 #     always_ask 不受 week9 的 30s 静默期与“同一张画面去重”限制（用户明确要求“总提醒”）。
-PREF_FILE = os.path.join(_BASE_DIR, 'preferences.json')   # 独立配置文件（原子写入，重启不丢）
+PREF_FILE = _writable_file(os.path.join(_BASE_DIR, 'preferences.json'))   # 独立配置文件（原子写入，重启不丢）
 PREF_VERSION_DEFAULT = "v1"                               # 默认配置的版本号（“恢复默认”回到这里）
-PREF_DEFAULT = "low_conf_only"                            # 默认偏好：仅在置信度极低时提醒
+PREF_DEFAULT = "never_ask"                                # 默认偏好：VPS 无法线装 AI 推理依赖，置信度恒为 0 → 关闭主动弹窗（只亮黄条）
 PREF_KEEP_EVENTS = 80                                     # 决策日志持久化上限
 PREF_SHOW_EVENTS = 24                                     # 面板一次展示多少条
 PREF_KEEP_HISTORY = 30                                    # 版本历史保留条数
@@ -2390,7 +2478,7 @@ _pref_load()                        # 启动即载入（不存在则写出默认
 #     已送达历史只保留最近 NET_QUEUE_HISTORY 条，待发送的一条都不丢。
 NETWORK_SIMULATED_OFFLINE = os.environ.get("NETWORK_SIMULATED_OFFLINE", "").strip().lower() in \
     ("1", "true", "yes", "on")     # 系统变量：启动即视为断网（也可用 /api/network/toggle 手动切换）
-QUEUE_FILE = os.path.join(_BASE_DIR, 'offline_queue.json')
+QUEUE_FILE = _writable_file(os.path.join(_BASE_DIR, 'offline_queue.json'))
 NET_QUEUE_HISTORY = 50            # 已送达记录保留上限（防队列文件无限增长）
 NET_QUEUE_PREVIEW = 20            # /api/network/status 最多回传多少条待发送明细
 NET_RESTORE_STEP_SECONDS = 0.25   # 每条补传之间的间隔（前端看得见“补传中... X/Y”）
@@ -2493,7 +2581,7 @@ def _net_item_public(item, now_ms=None, idx=None, total=None):
         "resent_bytes": item.get("resent_bytes"), "resent_count": item.get("resent_count"),
         "mode": item.get("mode"), "reason": item.get("reason"), "detail": item.get("detail"),
         "error": item.get("last_error"),
-        "local_exists": (not name) or os.path.exists(os.path.join(UPLOAD_FOLDER, name)),
+        "local_exists": (not name) or any(os.path.exists(os.path.join(d, name)) for d in PHOTO_DIRS),
     }
     if idx is not None:
         doc["order_index"] = idx
@@ -3032,7 +3120,9 @@ def api_network_toggle():
 
     入参 JSON（可省略）：{"offline": true|false} 或 {"action": "offline"|"online"}；
     都不给 → 直接翻转当前状态。恢复网络时自动启动后台补传线程（按原始采集时间升序）。"""
+    op_log('network_toggle', 'attempt', 0, '>>> ENTER /api/network/toggle')  # week16: 入口无条件记录
     d = request.get_json(silent=True) or {}
+    t_start = time.time()
     raw = d.get("offline", request.args.get("offline"))
     action = str(d.get("action") or request.args.get("action") or "").strip().lower()
     if raw is None and action:
@@ -3051,7 +3141,7 @@ def api_network_toggle():
         target = bool(raw)
     prev = net_set_offline(target, reason="api/toggle")
     changed = (prev != target)
-    started, rmsg = False, None
+    started, rmsg, waiting = False, None, 0
     if changed and not target:
         with network_lock:
             waiting = len([it for it in network_state["pending"] if it.get("status") == "pending_upload"])
@@ -3064,6 +3154,9 @@ def api_network_toggle():
     payload["msg"] = ("已切到模拟断网：新采集将进本地队列（本地已保存 · 远端待接收）" if target else
                       ("已恢复网络：远端投递通道可用"
                        + ("，后台补传线程已启动" if started else "（队列为空，无需补传）")))
+    duration_ms = int((time.time() - t_start) * 1000)
+    op = 'offline' if target else 'restore'
+    op_log(op, 'success', duration_ms, f'changed={changed} | waiting={waiting}')
     return jsonify(payload), 200
 
 
@@ -3147,6 +3240,92 @@ def _mint_capture_id(kind="cap"):
     """每次真实硬件采集的唯一 id（毫秒时间 + 随机后缀，便于与台账逐条对应）。"""
     return f"{kind}_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}"
 
+
+# ================= Week15: Command queue / Idempotency =================
+device_commands = []         # list[dict]  pending device commands
+delivered_cmd_ids = set()    # delivered/acked request_ids (LRU, max 256)
+cmd_id_counter = 0
+
+DEFAULT_CMD_TTL_SEC = 10     # default TTL for device commands
+
+
+def push_device_command(cmd_type, payload, request_id=None, ttl_sec=None):
+    """Enqueue a command to be pulled by the board. Returns (ok, cmd_dict)."""
+    rid = str(request_id or "").strip() or _mint_capture_id("cmd")
+    # --- dedup: same rid already delivered or pending ---
+    if rid in delivered_cmd_ids:
+        print(f"[IDEMPOTENCY] reject duplicate: rid={rid} (already in delivered set)")
+        return False, None
+    for c in device_commands:
+        if c["request_id"] == rid:
+            print(f"[IDEMPOTENCY] reject duplicate: rid={rid} (already pending)")
+            return False, None
+    global cmd_id_counter
+    cmd_id_counter += 1
+    ttl = int(ttl_sec) if ttl_sec is not None else DEFAULT_CMD_TTL_SEC
+    now_ms = int(time.time() * 1000)
+    cmd = {
+        "command_id": cmd_id_counter,
+        "request_id": rid,
+        "type": str(cmd_type).strip(),
+        "payload": dict(payload or {}),
+        "created_at_ms": now_ms,
+        "ttl_sec": ttl,
+        "expires_at_ms": now_ms + int(ttl * 1000),
+        "status": "pending",
+    }
+    device_commands.append(cmd)
+    print(f"[CMD-QUEUE] push {cmd['type']} rid={rid} cid={cmd_id_counter} ttl={ttl}s")
+    return True, cmd
+
+
+def ack_device_command(request_id, status):
+    """Board reports execution result."""
+    rid = str(request_id or "").strip()
+    if not rid:
+        return
+    for c in device_commands:
+        if c["request_id"] == rid:
+            c["status"] = "acked" if status == "ok" else "failed"
+            print(f"[CMD-ACK] rid={rid} status={status}")
+            break
+    delivered_cmd_ids.add(rid)
+    _trim_delivered_set()
+
+
+def cancel_device_command(request_id):
+    """Cancel a pending command before it is pulled."""
+    rid = str(request_id or "").strip()
+    for c in device_commands:
+        if c["request_id"] == rid and c["status"] == "pending":
+            c["status"] = "cancelled"
+            c["detail"] = "cancelled_by_user"
+            print(f"[CMD-CANCEL] rid={rid}")
+            return True
+    return False
+
+
+def _trim_delivered_set():
+    """Keep delivered set bounded."""
+    if len(delivered_cmd_ids) > 256:
+        stale = list(delivered_cmd_ids)[:128]
+        delivered_cmd_ids.difference_update(stale)
+        print(f"[IDEMPOTENCY] trimmed delivered set: kept {len(delivered_cmd_ids)}")
+
+
+def prune_expired_commands():
+    """Server-side TTL enforcement: expire commands that outlived their window."""
+    now_ms = int(time.time() * 1000)
+    expired = 0
+    for c in device_commands:
+        if c["status"] == "pending" and now_ms > c["expires_at_ms"]:
+            c["status"] = "expired"
+            print(f"[TTL-EXPIRED] server discard: rid={c['request_id']} "
+                  f"exp={c['expires_at_ms']} now={now_ms}")
+            expired += 1
+    return expired
+# ========================================================================
+
 def _capture_gate_state():
     """抓拍按钮门控状态：锁定到期后自动解锁（惰性判定，不需要后台线程）。"""
     with capture_lock:
@@ -3187,6 +3366,7 @@ def _capture_failure(reason, detail, request_id=None, task_id=None, trigger="web
         if (request_id and task_state.get("request_id") == request_id
                 and task_state["status"] not in ("IDLE", "COMPLETED", "TIMEOUT", "FAIL")):
             task_state["status"] = "FAIL"
+            ack_device_command(request_id, "fail")  # Week15
             task_state["fail_reason"] = reason
             task_state["last_update"] = time.time()
             # week7 fix(Bug1 补强)：板端报错/空帧（<500B、非 JPEG）同样是“本次采集作废”，
@@ -3625,18 +3805,25 @@ def ledger_load():
         except Exception:
             ledger = []
     known = {e.get("name") for e in ledger}
-    for fn in sorted(os.listdir(UPLOAD_FOLDER)):
-        if fn.endswith('.jpg') and fn not in known:
-            p = os.path.join(UPLOAD_FOLDER, fn)
-            ledger.append({"name": fn, "ts": os.path.getmtime(p),
-                           "ts_ms": int(os.path.getmtime(p) * 1000),
-                           "size": os.path.getsize(p), "status": "stored", "kind": "photo"})
+    for photo_dir in PHOTO_DIRS:
+        try:
+            names = sorted(os.listdir(photo_dir))
+        except Exception:
+            continue
+        for fn in names:
+            if fn.endswith('.jpg') and fn not in known:
+                p = os.path.join(photo_dir, fn)
+                ledger.append({"name": fn, "ts": os.path.getmtime(p),
+                               "ts_ms": int(os.path.getmtime(p) * 1000),
+                               "size": os.path.getsize(p), "status": "stored", "kind": "photo"})
+                known.add(fn)
     for e in ledger:
         if not e.get("name"):
             continue        # week7 失败记录（无图片文件）：保留元数据，不做文件校验
         e.setdefault("kind", "photo")
         e.setdefault("ts_ms", int(float(e.get("ts") or 0) * 1000))   # 旧记录补齐毫秒字段
-        if e.get("status") == "stored" and not os.path.exists(os.path.join(UPLOAD_FOLDER, e["name"])):
+        if e.get("status") == "stored" and not any(
+                os.path.exists(os.path.join(d, e["name"])) for d in PHOTO_DIRS):
             e["status"] = "cleaned"
     # week10: 旧记录补齐三种时间字段（历史数据没有板端采集时间 → 如实标注 unknown，绝不冒充）
     for e in ledger:
@@ -4216,11 +4403,12 @@ def submit_prompt_action(action, prompt_id=None, request_id=None, filename=None,
 @app.route('/api/trigger_capture', methods=['POST'])
 def trigger_capture():
     """week7 单张采集入口（网页“立即抓拍”按钮）。
-      1) 被锁定（连续 2 次未取得有效采集）→ 423 + 剩余秒数，前端提示“设备离线，抓拍已锁定”；
+    1) 被锁定（连续 2 次未取得有效采集）→ 423 + 剩余秒数，前端提示“设备离线，抓拍已锁定”；
       2) 设备未联机 → 如实报失败并计入连续失败（绝不下发一个假任务让界面糊弄过去）；
       3) 上一次采集还没结束 → 409 busy，保证“每次抓拍 = 一次真实硬件采集”；
     每次下发都生成/采用一个 request_id，并与板端回传图片在台账里逐条对应。
     """
+    op_log('capture_trigger', 'attempt', 0, '>>> ENTER /api/trigger_capture')  # week16: 入口无条件记录
     d = request.get_json(silent=True) or {}
     source = (d.get("source") or request.args.get('source') or 'web').strip() or 'web'
     rid = (d.get("request_id") or "").strip() or _mint_capture_id()
@@ -4231,6 +4419,7 @@ def trigger_capture():
     gate = _capture_gate_state()
     if gate["locked"]:
         print(f"【抓拍锁定】拒绝下发（剩余 {gate['locked_remaining']:.0f}s）request_id={rid}")
+        op_log('capture_trigger', 'locked', 0, f'rid={rid} | source={source} | 抓拍已锁定(剩余{gate["locked_remaining"]:.0f}s)')
         return jsonify({"status": "locked", "ok": False, "request_id": rid,
                         "locked": True, "retry_after": gate["locked_remaining"],
                         "lock_seconds": gate["lock_seconds"],
@@ -4242,6 +4431,7 @@ def trigger_capture():
     online = bool(ip and seen and (time.time() - seen) < 60)
     if not online:
         detail = "设备未联机（最近一次心跳超过 60s 或从未连接），未下发指令"
+        op_log('capture_trigger', 'failed', 0, f'rid={rid} | source={source} | 设备未联机')
         with lock:
             task_state.update({"task_id": None, "status": "FAIL", "fail_reason": "offline",
                                "request_id": rid, "trigger_source": source,
@@ -4254,6 +4444,7 @@ def trigger_capture():
         if gate2["locked"]:
             # 本次失败刚好触发第 2 次连续失败 → 同一条响应里就把锁定状态交给前端
             print(f"【抓拍锁定】失败次数达 {COLLECT_LOCK_FAILS} → 立即锁定并通知前端")
+            op_log('capture_trigger', 'locked', 0, f'rid={rid} | source={source} | 连续失败触发锁定')
             return jsonify({"status": "locked", "ok": False, "request_id": rid,
                             "locked": True, "retry_after": gate2["locked_remaining"],
                             "lock_seconds": gate2["lock_seconds"],
@@ -4265,10 +4456,12 @@ def trigger_capture():
 
     ok, tid = create_capture_task(source, rid, retake_of=retake_of, prompt_id=prompt_id)
     if not ok:
+        op_log('capture_trigger', 'waiting', 0, f'rid={rid} | source={source} | 上一次采集未结束')
         return jsonify({"status": "busy", "ok": False, "request_id": rid,
                         "msg": "⏳ 上一次采集尚未结束，请稍候",
                         "capture": _capture_public()}), 409
 
+    op_capture_start(rid, source)
     return jsonify({"status": "ok", "ok": True, "task_id": tid, "request_id": rid,
                     "state": "PENDING", "timeout_s": CAPTURE_TIMEOUT_SECONDS,
                     "retake_of": retake_of, "prompt_id": prompt_id,
@@ -4276,6 +4469,15 @@ def trigger_capture():
 
 @app.route('/api/device/ack', methods=['POST'])
 def device_ack():
+    """记物理按键 ACK / Week15 板端执行回报。"""
+    data = request.get_json(silent=True) or {}
+    rid = str(data.get("request_id") or "").strip()
+    status = str(data.get("status") or "").strip()
+    if rid and status:
+        # Week15: 板端 ACK，带 request_id / command_id / status
+        ack_device_command(rid, status)
+        return jsonify({"status": "ok"}), 200
+    # 否则走 legacy 前端 ACK 按钮路径（只清除 ack_needed 标记）
     with lock:
         task_state["ack_needed"] = False
         print("【ACK确认】用户已确认物理按键拍照")
@@ -4283,17 +4485,44 @@ def device_ack():
 
 @app.route('/api/device/poll', methods=['GET'])
 def device_poll():
+    """Week15: returns the oldest pending command with TTL/metadata."""
     touch_device()
     with lock:
-        if task_state["status"] == "PENDING":
-            task_state["status"] = "ACCEPTED"
-            task_state["accepted_at"] = time.time()
-            task_state["last_update"] = time.time()
-            print(f"【设备接收】ESP32 拉取到拍照指令 (ACCEPTED) "
-                  f"request_id={task_state.get('request_id') or '-'}")
-            return jsonify({"has_task": True, "task_id": task_state["task_id"],
-                            "request_id": task_state.get("request_id")}), 200
-        return jsonify({"has_task": False}), 200
+        # --- server-side TTL pruning ---
+        prune_expired_commands()
+
+        server_time_ms = int(time.time() * 1000)
+
+        # --- Pick oldest pending command ---
+        for cmd in device_commands:
+            if cmd["status"] != "pending":
+                continue
+            # Server-side TTL gate
+            if server_time_ms > cmd["expires_at_ms"]:
+                cmd["status"] = "expired"
+                print(f"[POLL] TTL-expired on serve: rid={cmd['request_id']}")
+                continue
+            # Mark as delivered (DELIVERING state)
+            cmd["status"] = "delivering"
+            cmd["delivered_at_ms"] = server_time_ms
+            delivered_cmd_ids.add(cmd["request_id"])
+            resp = {"has_task": True, "command": dict(cmd),
+                    "server_time_ms": server_time_ms}
+            # Keep only the polling-relevant fields for the board
+            cmd_out = {
+                "request_id":   cmd["request_id"],
+                "type":         cmd["type"],
+                "command_id":   cmd["command_id"],
+                "ttl_sec":      cmd.get("ttl_sec", DEFAULT_CMD_TTL_SEC),
+                "expires_at_ms": cmd["expires_at_ms"],
+            }
+            resp["command"] = cmd_out
+            print(f"[POLL] delivering cmd: rid={cmd['request_id']} "
+                  f"cid={cmd['command_id']} type={cmd['type']}")
+            return jsonify(resp), 200
+
+        return jsonify({"has_task": False, "server_time_ms": server_time_ms}), 200
+
 
 @app.route('/api/device/upload_photo', methods=['POST'])
 def upload_photo():
@@ -4324,12 +4553,14 @@ def upload_photo():
                                    or request.form.get('captured_at_ms'))
 
     if 'image' not in request.files:
+        op_capture_end(rid, False, '缺少 image 分片')
         _capture_failure("device_error", "设备返回错误：缺少 image 分片", rid, tid, trigger,
                          int(now * 1000), unusable=True, collected_ms=collected_ms)
         return jsonify({"error": "No image part", "request_id": rid, "blocked": True,
                         "unusable": True}), 400
     file = request.files['image']
     if file.filename == '':
+        op_capture_end(rid, False, '文件名称为空')
         _capture_failure("device_error", "设备返回错误：文件名称为空", rid, tid, trigger,
                          int(now * 1000), unusable=True, collected_ms=collected_ms)
         return jsonify({"error": "No selected file", "request_id": rid, "blocked": True,
@@ -4342,6 +4573,7 @@ def upload_photo():
 
     if file_size < MIN_PHOTO_SIZE:
         detail = f"设备返回错误：图像仅 {file_size} 字节（<{MIN_PHOTO_SIZE}B，空帧/镜头遮挡）"
+        op_capture_end(rid, False, f'空帧/镜头遮挡(size={file_size}B)')
         print(f"【告警】拒绝保存无效文件: {file.filename}, 大小仅 {file_size} 字节 (阈值 {MIN_PHOTO_SIZE})")
         _capture_failure("empty_image", detail, rid, tid, trigger, int(now * 1000),
                          unusable=True, collected_ms=collected_ms)
@@ -4354,6 +4586,7 @@ def upload_photo():
     file.seek(0)
     if header[:2] != b'\xff\xd8':
         detail = f"设备返回错误：非 JPEG 数据（头部 {header.hex()}）"
+        op_capture_end(rid, False, f'非JPEG数据(头部{header.hex()})')
         print(f"【告警】非JPEG文件，拒绝保存: {file.filename}, 头部: {header.hex()}")
         _capture_failure("device_error", detail, rid, tid, trigger, int(now * 1000),
                          unusable=True, collected_ms=collected_ms)
@@ -4393,11 +4626,14 @@ def upload_photo():
             "ack_needed": (trigger == "physical_button"),
             "last_update": time.time(),
             "request_id": rid,
+            "task_id": tid,
             "fail_reason": None,
             "result": {"photo": filename, "size": actual_size, "blocked": blocked,
                        "avg_gray": avg_gray, "dark_ratio": dark_ratio,
                        "ts_ms": ms, "detail": detail},
         })
+        ack_device_command(rid, "ok")  # Week15
+        op_capture_end(rid, True, f'file={filename} size={actual_size}')
         print(f"【任务完成】收到设备照片: {filename} ({actual_size} bytes, "
               f"触发源: {trigger}, request_id: {rid})")
 
@@ -4890,7 +5126,10 @@ def upload_location():
 
 @app.route('/photos/<filename>')
 def get_photo(filename):
-    return send_from_directory(UPLOAD_FOLDER, filename)
+    for photo_dir in PHOTO_DIRS:
+        if os.path.isfile(os.path.join(photo_dir, filename)):
+            return send_from_directory(photo_dir, filename)
+    return send_from_directory(UPLOAD_FOLDER, filename)   # 保持原有 404 行为
 
 # ---------------- timer scheduler (cloud-side auto capture) ----------------
 timer_lock = threading.Lock()
@@ -4910,11 +5149,20 @@ def create_capture_task(source, request_id=None, retake_of=None, prompt_id=None)
     避免上一张旧图被误当成这一次的采集结果。
     week9: retake_of/prompt_id 记录“本次重拍源自哪次主动询问”，用于溯源与防串台。"""
     with lock:
-        if task_state["status"] in ("PENDING", "ACCEPTED", "COLLECTING"):
+        # Week15: Also check command queue for inflight commands
+        inflight = any(
+            c["status"] in ("pending", "delivering")
+            for c in device_commands
+        )
+        if inflight or task_state["status"] in ("PENDING", "ACCEPTED", "COLLECTING"):
             return False, "busy"
         now = time.time()
         tid = str(int(now))
         rid = (request_id or "").strip() or _mint_capture_id()
+        ok, cmd_obj = push_device_command("capture", {"trigger_source": source},
+                                           request_id=rid)
+        if not ok:
+            return False, "duplicate"
         task_state.update({
             "task_id": tid,
             "status": "PENDING",
@@ -5920,6 +6168,11 @@ def index():
     return render_template('index.html')
 
 
+@app.route('/minimal_test')
+def minimal_test():
+    return render_template('minimal_test.html')
+
+
 if __name__ == '__main__':
     # Startup diagnostic: print LLM configuration
     key_ok = bool(LLM_API_KEY)
@@ -5933,7 +6186,7 @@ if __name__ == '__main__':
     print(f"   Model   : {LLM_MODEL}")
     print(f"   Base URL: {LLM_BASE_URL}")
     print(f"   API Key : {key_display}")
-    print(f"   Ready   : {'✅ 可用' if key_ok else '❌ 缺少 API Key'}")
+    print(f"   Ready   : {'[OK] 可用' if key_ok else '[!!] 缺少 API Key'}")
     print("=" * 55)
     net_startup_check()      # week14: 如实汇报本地缓存队列；上次断网遗留的待发送数据 → 启动即补传
-    app.run(host='0.0.0.0', port=5000, threaded=True)
+    app.run(host='0.0.0.0', port=8000, threaded=True)

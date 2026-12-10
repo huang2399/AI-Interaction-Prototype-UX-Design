@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "config_version": "v1",
+  "preference": "low_conf_only",
+  "source": "default",
+  "updated_at": null,
+  "updated_at_ms": null,
+  "note": "系统默认配置（v1）：仅在置信度极低时提醒",
+  "rev": 0,
+  "history": [],
+  "events": [
+    {
+      "id": "pe_1792657586923_0",
+      "ts_ms": 1792657586923,
+      "time": "16:26:26",
+      "kind": "user_action",
+      "text": "用户回答了追问「摄像头似乎被挡住了，是您有意遮挡还是需要重新抓拍？」→ 系统记住：📷 需要重新抓拍",
+      "detail": "effect=retake（需要重拍这张画面）· request_id=hw_1792657586911_d2c274",
+      "request_id": "hw_1792657586911_d2c274",
+      "dedup_key": null,
+      "config_version": "v1",
+      "preference": "low_conf_only",
+      "memory_key": "answered_question",
+      "memory_count": 1
+    }
+  ],
+  "memory": {
+    "answered_question": 1
+  },
+  "last_decision": null,
+  "saved_at": "16:26:26"
+}

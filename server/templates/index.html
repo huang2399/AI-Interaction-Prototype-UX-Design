@@ -4,7 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ESP32-S3 EYE · DevBench 控制台</title>
-<script src="/static/echarts.min.js"></script>
+<script>
+/* VPS 子路径路由加固：相对路径 ./api/... 要求 URL 以 / 结尾。
+   若用户访问 /groups/huangyuting（无斜杠），浏览器会把它解析成 /groups/api/...
+   这里自动补上斜杠，保证相对路径指向 /groups/huangyuting/api/... */
+if (!location.pathname.endsWith('/')) {
+  location.replace(location.pathname + '/' + location.search + location.hash);
+}
+</script>
+<script src="./static/echarts.min.js"></script>
 <script>if (!window.echarts) { document.write('<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"><\/script>'); }</script>
 <style>
 :root{
@@ -1021,7 +1029,7 @@ function triggerCapture(retakeOf, promptId){
   const payload = {request_id: rid, source: 'web'};
   if (retakeOf) payload.retake_of = retakeOf;    // week9: 主动询问建议的重拍来源（溯源）
   if (promptId) payload.prompt_id = promptId;
-  fetch('/api/trigger_capture', {method:'POST', headers:{'Content-Type':'application/json'},
+  fetch('./api/trigger_capture', {method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify(payload)})
     .then(r => r.json().then(j => ({code: r.status, j: j})))
     .then(res => {
@@ -1246,7 +1254,7 @@ function inferPhoto(filename, request_id, force){
   const body = { force: !!force };
   if (filename) body.filename = filename;
   else if (request_id) body.request_id = request_id;
-  return fetch('/api/infer_image', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  return fetch('./api/infer_image', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                                      body: JSON.stringify(body) })
     .then(r => r.json().then(j => ({ ok: r.ok, j: j })).catch(() => ({ ok: r.ok, j: {} })))
     .then(res => {
@@ -1317,7 +1325,7 @@ function saveLabelFix(){
   const name = t.filename || (_ai && _ai.filename) || (_capResult && _capResult.name) || null;
   const rid = t.request_id || (_capResult && _capResult.request_id) || _capRid || null;
   if (!name && !rid){ showToast('err', '没有可纠正的图片记录'); return; }
-  fetch('/api/correct_label', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  fetch('./api/correct_label', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ label: label, filename: name || undefined, request_id: rid || undefined }) })
     .then(r => r.json().then(j => ({ ok: r.ok, j: j })).catch(() => ({ ok: r.ok, j: {} })))
     .then(res => {
@@ -1516,7 +1524,7 @@ function proactivePromptCheck(opts){
   if (o.filename) body.filename = o.filename;
   if (o.force) body.force = true;
   if (!body.request_id && !body.filename) return Promise.resolve(null);
-  return fetch('/api/prompt_check', {method:'POST', headers:{'Content-Type':'application/json'},
+  return fetch('./api/prompt_check', {method:'POST', headers:{'Content-Type':'application/json'},
                                      body: JSON.stringify(body)})
     .then(r => r.json().then(j => ({ok: r.ok, j: j})).catch(() => ({ok: r.ok, j: {}})))
     .then(res => {
@@ -1543,7 +1551,7 @@ function promptAction(action){
   const rb = $('prompt_retry_btn'), ib = $('prompt_ignore_btn');
   if (rb) rb.disabled = true;
   if (ib) ib.disabled = true;
-  return fetch('/api/prompt_action', {method:'POST', headers:{'Content-Type':'application/json'},
+  return fetch('./api/prompt_action', {method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({action: action, prompt_id: p.prompt_id || undefined,
                             request_id: p.request_id || undefined,
                             filename: p.filename || undefined, source: 'web'})})
@@ -1623,12 +1631,12 @@ function isIgnoredRetake(p){
   return !!(_proIgnored[p.name] || (p.request_id && _proIgnored['rid:' + p.request_id]));
 }
 
-function sendAck(){ fetch('/api/device/ack',{method:'POST'}).then(r=>r.json()).then(()=>{ $('ack_btn').style.display='none'; showToast('ok','已确认收到'); }).catch(()=>showToast('err','ACK发送失败')); }
+function sendAck(){ fetch('./api/device/ack',{method:'POST'}).then(r=>r.json()).then(()=>{ $('ack_btn').style.display='none'; showToast('ok','已确认收到'); }).catch(()=>showToast('err','ACK发送失败')); }
 function timerEnable(){
   const p = parseFloat($('timer_period').value) || 60;
   const b = parseInt($('timer_batch').value) || 3;
   if (p < 5){ showToast('err','抓拍周期至少 5 秒（板端每 2s 轮询一次）'); return; }
-  fetch('/api/timer/start', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({interval: p, max_batches: b})})
+  fetch('./api/timer/start', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({interval: p, max_batches: b})})
     .then(r=>r.json().then(j=>({ok:r.ok, j:j})))
     .then(res=>{
       if (res.ok && res.j.status==='ok') showToast('ok','定时抓拍已启用：每 '+res.j.interval+'s · 上限 '+res.j.max_batches+' 批');
@@ -1637,7 +1645,7 @@ function timerEnable(){
     .catch(()=>showToast('err','启动定时抓拍失败'));
 }
 function timerDisable(){
-  fetch('/api/timer/stop', {method:'POST'})
+  fetch('./api/timer/stop', {method:'POST'})
     .then(r=>r.json())
     .then(()=>showToast('ok','停用指令已发送'))
     .catch(()=>showToast('err','停用定时抓拍失败'));
@@ -1782,7 +1790,7 @@ function setImuOffline(off){
 }
 
 function updateImu(){
-  fetch('/api/imu_data').then(r=>r.json()).then(d=>{
+  fetch('./api/imu_data').then(r=>r.json()).then(d=>{
     const offline = (d.offline === true) || (d.device_online === false);
     const changed = setImuOffline(offline);
     renderImuFreshness(d, offline);   // week10: 独立 IMU 状态 + 三种时间（陈旧=黄 / 丢失=红，绝不冒充当前）
@@ -1936,7 +1944,7 @@ function renderGallery(photos){
     }
     const tag = p.status==='stored' ? '<span class="tag tag-stored">已入库</span>' : '<span class="tag tag-cleaned">已清理</span>';
     const thumb = p.status==='stored'
-      ? '<div class="thumb"><img src="/photos/'+p.name+'" loading="lazy" onerror="imgFail(this)">'
+      ? '<div class="thumb"><img src="./photos/'+p.name+'" loading="lazy" onerror="imgFail(this)">'
         +(p.blocked ? '<span class="cap-tag warn">⚠️ 画面不可用</span>' : '')+'</div>'
       : '<div class="placeholder"><div class="icon">📦</div><div>配额到期已清除原图</div><div>元数据与哈希完整保留</div></div>';
     const sizeTxt = p.status==='stored' ? fmtSize(p.size) : '已清理';
@@ -2087,7 +2095,7 @@ function renderFreshness(st){
 // ---- displayed_at 回执（三种时间里的第三种）：浏览器刷新展示这张图的时刻 ----
 function reportDisplayAck(request_id, filename){
   const nowMs = Date.now();
-  return fetch('/api/display_ack', {method:'POST', headers:{'Content-Type':'application/json'},
+  return fetch('./api/display_ack', {method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({request_id: request_id || null, filename: filename || null,
                           target:'observation', displayed_at_ms: nowMs, client_time_ms: nowMs})})
     .then(r=>r.json()).then(d=>{
@@ -2134,7 +2142,7 @@ function loadObsPanel(withAck){
   const qs = [];
   if (_w10ObsRid) qs.push('request_id=' + encodeURIComponent(_w10ObsRid));
   if (_w10ObsName) qs.push('filename=' + encodeURIComponent(_w10ObsName));
-  const url = '/api/observation' + (qs.length ? ('?' + qs.join('&')) : '');
+  const url = './api/observation' + (qs.length ? ('?' + qs.join('&')) : '');
   const go = function(){
     fetch(url).then(r=>r.json()).then(function(d){ renderObsPanel(d); }).catch(function(){
       const body = $('obs_body');
@@ -2241,7 +2249,7 @@ function obsTimingNote(d){
     + ' · 服务器当前时间 ' + esc((d && d.server_time) || '--') + '</div></div>';
 }
 function refresh(){
-  fetch('/api/status').then(r=>r.json()).then(st=>{
+  fetch('./api/status').then(r=>r.json()).then(st=>{
     updateStatus(st);
     updateTimerUI(st);
     if (st.status!==lastStatus){
@@ -2269,7 +2277,7 @@ function refresh(){
       else if (st.status==='TIMEOUT'||st.status==='FAIL') showToast('err','❌ 采集失败：设备超时/错误');
     }
   }).catch(()=>updateStatus({status:'OFFLINE'}));
-  fetch('/api/photos').then(r=>r.json()).then(d=>{
+  fetch('./api/photos').then(r=>r.json()).then(d=>{
     const all=d.photos||[];
     _galleryPhotos = all;             // week9: 忽略标记需要立刻重绘画廊
     renderGallery(all);
@@ -2281,8 +2289,7 @@ function refresh(){
   }).catch(()=>{});
 }
 setInterval(()=>{ $('clock').innerText=fmtClock(Date.now()/1000); }, 1000);
-initChart(); updateImu(); refresh(); renderCaptureState(); renderAiPanel();   // week7/8: 采集面板 + AI 面板初始化
-promptTtsInit(); renderPromptLine();                                        // week9: 主动询问状态行 + 浏览器 TTS 开关
+// week7/8/9 init calls moved to DOMContentLoaded block at end of script
 setInterval(updateImu, 1000);
 setInterval(refresh, 2000);
 
@@ -2351,7 +2358,7 @@ function ctxApply(d, force){
 function pollContext(){
   if (_ctxBusy || _ctxAnswering) return;
   _ctxBusy = true;
-  fetch('/api/context')
+  fetch('./api/context')
     .then(r => r.json().then(j => ({code: r.status, j: j})).catch(() => ({code: r.status, j: null})))
     .then(function(res){
       _ctxBusy = false;
@@ -2548,7 +2555,7 @@ function ctxAnswer(questionId, choice){
   const payload = {question_id: questionId, choice: choice};
   if (topic.request_id) payload.request_id = topic.request_id;
   if (topic.filename) payload.filename = topic.filename;
-  fetch('/api/context_answer', {method:'POST', headers:{'Content-Type':'application/json'},
+  fetch('./api/context_answer', {method:'POST', headers:{'Content-Type':'application/json'},
                                 body: JSON.stringify(payload)})
     .then(function(r){
       return r.json().then(function(j){ return {code: r.status, j: j}; })
@@ -2596,7 +2603,7 @@ document.addEventListener('touchstart', function(e){
   _ctxPointerDown = !!(t && t.closest && t.closest('#ctx_card'));
 }, {passive: true});
 document.addEventListener('touchend', function(){ _ctxPointerDown = false; });
-pollContext();                                     // week11: 首帧立刻取一次（不必等 2s）
+// pollContext initial call moved to DOMContentLoaded block at end of script
 setInterval(pollContext, CTX_POLL_MS);             // week11: 每 2 秒刷新三层上下文
 
 // ============ Week12: 交互提醒偏好（用户偏好设置 · 记住用户选择 · 版本化 · 可回退） ============
@@ -2668,7 +2675,7 @@ function prefApply(d, force){
 function loadPreferences(manual){
   if (_prefBusy || _prefPosting) return;
   _prefBusy = true;
-  fetch('/api/preferences')
+  fetch('./api/preferences')
     .then(r => r.json().then(j => ({code: r.status, j: j})).catch(() => ({code: r.status, j: null})))
     .then(function(res){
       _prefBusy = false;
@@ -2701,7 +2708,7 @@ function prefPost(payload, okText){
   if (_prefPosting) return;
   _prefPosting = true;
   prefSetBtns(true);
-  fetch('/api/preferences', {method:'POST', headers:{'Content-Type':'application/json'},
+  fetch('./api/preferences', {method:'POST', headers:{'Content-Type':'application/json'},
                              body: JSON.stringify(payload)})
     .then(r => r.json().then(j => ({code: r.status, j: j})).catch(() => ({code: r.status, j: null})))
     .then(function(res){
@@ -2776,7 +2783,7 @@ document.addEventListener('touchstart', function(e){
   _prefPointerDown = !!(t && t.closest && t.closest('#pref_card'));
 }, {passive: true});
 document.addEventListener('touchend', function(){ _prefPointerDown = false; });
-loadPreferences(true);                                  // week12: 首帧立刻取一次（不必等 2s）
+// loadPreferences initial call moved to DOMContentLoaded block at end of script
 setInterval(loadPreferences, PREF_POLL_MS);             // week12: 每 2 秒同步一次偏好快照
 
 // 面板渲染（全部取后端原文；前端只负责排版与状态标注）
@@ -3024,9 +3031,12 @@ function netApply(d, force){
 function loadNetwork(manual){
   if (_netBusy || _netPosting) return;
   _netBusy = true;
-  fetch('/api/network/status')
+  const ctrl = new AbortController();
+  const timer = setTimeout(function(){ ctrl.abort(); }, 8000);  // 8s 超时，防止 fetch 永久挂起
+  fetch('./api/network/status', {signal: ctrl.signal})
     .then(r => r.json().then(j => ({code: r.status, j: j})).catch(() => ({code: r.status, j: null})))
     .then(function(res){
+      clearTimeout(timer);
       _netBusy = false;
       if (res.code !== 200 || !res.j){
         netErr('❌ 读取网络状态失败（HTTP ' + res.code + '）' + netErrHint());
@@ -3036,9 +3046,14 @@ function loadNetwork(manual){
       netApply(res.j, !!manual);
       if (manual) showToast('ok', '已重新读取网络状态（' + netStateLabel(res.j) + '）');
     })
-    .catch(function(){
+    .catch(function(err){
+      clearTimeout(timer);
       _netBusy = false;
-      netErr('❌ 读取网络状态失败：后端不可达' + netErrHint());
+      if (err && err.name === 'AbortError'){
+        netErr('❌ 读取网络状态超时（8s 无响应）—— 请检查后端是否正常运行' + netErrHint());
+      } else {
+        netErr('❌ 读取网络状态失败：后端不可达' + netErrHint());
+      }
     });
 }
 function netSetBtns(busy){
@@ -3051,7 +3066,7 @@ function netPost(payload, okText){
   if (_netPosting) return;
   _netPosting = true;
   netSetBtns(true);
-  fetch('/api/network/toggle', {method:'POST', headers:{'Content-Type':'application/json'},
+  fetch('./api/network/toggle', {method:'POST', headers:{'Content-Type':'application/json'},
                                 body: JSON.stringify(payload)})
     .then(r => r.json().then(j => ({code: r.status, j: j})).catch(() => ({code: r.status, j: null})))
     .then(function(res){
@@ -3091,7 +3106,7 @@ function setNetworkOffline(off){
 function toggleNetwork(){ netPost({}, null); }
 function restoreNow(){
   if (_netData && _netData.offline){ showToast('err', '当前是断网（模拟）状态：请先“恢复网络”'); return; }
-  fetch('/api/network/restore', {method:'POST', headers:{'Content-Type':'application/json'},
+  fetch('./api/network/restore', {method:'POST', headers:{'Content-Type':'application/json'},
                                  body: JSON.stringify({})})
     .then(r => r.json().then(j => ({code: r.status, j: j})).catch(() => ({code: r.status, j: null})))
     .then(function(res){
@@ -3241,7 +3256,18 @@ document.addEventListener('touchstart', function(e){
   _netPointerDown = !!(t && t.closest && t.closest('#net_card'));
 }, {passive: true});
 document.addEventListener('touchend', function(){ _netPointerDown = false; });
-loadNetwork(true);                              // week14: 首帧立刻取一次（不必等 2s）
+
+// week14: 首帧取一次（setTimeout 0 让函数定义全部完成后再发起，避免某些浏览器提早执行导致回调未就绪）
+setTimeout(function(){ loadNetwork(true); }, 0);
+
+// week14: 看门狗——10s 内若卡片仍为初始态，则主动报错（防止 fetch 永久挂起导致 UI 永远卡死）
+setTimeout(function(){
+  const hl = $('net_headline');
+  if (hl && hl.innerText.indexOf('正在读取') !== -1){
+    netErr('❌ 网络状态首次读取未完成（可能 fetch 超时或 JS 被阻塞）—— 按钮仍然可用，可点击重新读取重试');
+  }
+}, 10000);
+
 setInterval(loadNetwork, NET_POLL_MS);          // week14: 每 2 秒同步一次网络 / 补传快照
 
 // __W14JS_END__
@@ -3321,7 +3347,7 @@ function stopTask(){
   chatAdd('🛑 已停止当前任务。', 'ai');
   resetTaskUi('🛑 已停止 · 状态已回到 IDLE');
 
-  fetch('/api/cancel', {
+  fetch('./api/cancel', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({request_id: rid}),
@@ -3354,7 +3380,7 @@ function chatSend(){
   const controller = task.ctrl;
   const timeoutId = setTimeout(() => controller.abort(), 60000);
 
-  fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
+  fetch('./api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({message:txt, request_id: task.id}), signal: controller.signal})
     .then(r=>r.json()).then(d=>{
       clearTimeout(timeoutId);
@@ -3512,7 +3538,7 @@ async function voiceSendBlob(blob, srcName, done){
   const timeoutId = setTimeout(() => controller.abort(), 30000);
 
   try {
-    const resp = await fetch('/api/voice_chat', {
+    const resp = await fetch('./api/voice_chat', {
       method: 'POST', body: formData, signal: controller.signal
     });
     clearTimeout(timeoutId);
@@ -3735,6 +3761,19 @@ function encodeWav(samples, sampleRate){
   }
   return buf;
 }
+
+// ============ DOMContentLoaded: 所有顶层初始化调用集中在此，避免 DOM 未就绪导致 JS 崩溃 ============
+document.addEventListener('DOMContentLoaded', function(){
+  initChart();                                    // week7: ECharts / Canvas fallback 初始化
+  updateImu();                                    // week7: 首帧 IMU 数据取一次
+  refresh();                                      // week7: 首帧 status + photos 取一次
+  renderCaptureState();                           // week7: 采集状态渲染
+  renderAiPanel();                                // week8: AI 面板初始化
+  promptTtsInit();                                // week9: 浏览器 TTS 语音库初始化
+  renderPromptLine();                             // week9: 主动询问状态行初始化
+  pollContext();                                  // week11: 首帧系统上下文取一次
+  loadPreferences(true);                          // week12: 首帧偏好快照取一次
+});
 </script>
 </body>
 </html>

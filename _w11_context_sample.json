@@ -1,0 +1,803 @@
+{
+  "derived_states": {
+    "applied_rules": [
+      {
+        "derived": "device_moving_vision_ok",
+        "name": "运动 + 视野正常（冲突解决：运动 ≠ 危险 ≠ 故障）",
+        "rule_id": "R3",
+        "severity": "info",
+        "when": "IMU 运动 level ∈ {moving, shaking} 且 画面 verdict == 'ok'（证据新鲜）"
+      },
+      {
+        "derived": "stale_location",
+        "name": "定位观测陈旧 / 本次无位置解",
+        "rule_id": "R6",
+        "severity": "notice",
+        "when": "location_state.status ∈ {stale, offline, no_data, fail} 或 fix == False"
+      }
+    ],
+    "conflict_count": 2,
+    "conflicts": [
+      {
+        "between": [
+          "imu_motion=moving",
+          "vision=ok"
+        ],
+        "claimed_fault": false,
+        "id": "motion_vs_vision",
+        "requires_user_input": false,
+        "resolution": "IMU 判运动（Δ|a|/基线 = 12.2%）与“画面正常”是两条独立证据，并不矛盾：运动只说明设备在动，画面正常说明视野没被挡住 —— 因此既不升级为危险、也不判定为故障（规则 R3）。",
+        "resolved_by": "R3",
+        "wording": "设备正在移动，但视野正常"
+      },
+      {
+        "between": [
+          "imu_motion=moving",
+          "location=no_data",
+          "vision=ok"
+        ],
+        "claimed_fault": false,
+        "id": "moving_vs_location",
+        "requires_user_input": false,
+        "resolution": "移动与“视野正常”不冲突；位置未知是定位这一路没有新解，与设备是否损坏无关 —— 只陈述“无位置解”，不用历史位置顶替（规则 R6）。",
+        "resolved_by": "R6",
+        "wording": "设备在移动、视野正常，但当前位置未知"
+      }
+    ],
+    "count": 2,
+    "items": [
+      {
+        "confidence": "high",
+        "confidence_note": "两个源都新鲜时判为高置信（IMU 观测年龄 1.0s，画面证据年龄 0.0s）",
+        "evidence_ids": [
+          "imu_motion",
+          "vision_label",
+          "vision_gray"
+        ],
+        "explanation": "IMU 观测到明显移动/晃动（Δ|a|=1.2 / 基线 9.8 = 12.2%，窗口 4 条真实采样）；同时最近一张画面被 AI 判为常规场景（标签「偏绿环境（植被/绿幕）」置信度 1.00，采集时间 16:26:26）。两条证据【并不冲突】：运动只说明设备在动，既不是危险、也不是摄像头故障；画面正常说明视野没有被遮挡。",
+        "id": "device_moving_vision_ok",
+        "layer": "derived",
+        "not_claimed": [
+          "不是危险状态",
+          "不是设备故障",
+          "不需要维修或更换硬件"
+        ],
+        "origin": "inference",
+        "origin_label": "系统推断",
+        "rule_id": "R3",
+        "rule_name": "运动 + 视野正常（冲突解决：运动 ≠ 危险 ≠ 故障）",
+        "rule_version": "v1.0",
+        "rule_when": "IMU 运动 level ∈ {moving, shaking} 且 画面 verdict == 'ok'（证据新鲜）",
+        "severity": "info",
+        "severity_label": "信息",
+        "source_note": "冲突解决：运动证据与“视野正常”同时成立 → 只描述为“正在移动”，不升级告警",
+        "status_label": "设备正在移动，但视野正常"
+      },
+      {
+        "confidence": "high",
+        "confidence_note": "定位观测年龄 无（从未有过位置解）（阈值：30.0s 陈旧 / 120.0s 丢失）",
+        "evidence_ids": [
+          "location_fix"
+        ],
+        "explanation": "定位源状态 no_data：本设备未上报位置数据（拍照时不使用历史位置顶替本次观测）。本次 latitude/longitude 严格为空，界面不得用历史位置冒充当前位置（历史位置 无，仅作参考）。",
+        "id": "stale_location",
+        "layer": "derived",
+        "not_claimed": [
+          "当前位置",
+          "设备是否移动过位置（无位置解时无法判断）"
+        ],
+        "origin": "inference",
+        "origin_label": "系统推断",
+        "rule_id": "R6",
+        "rule_name": "定位观测陈旧 / 本次无位置解",
+        "rule_version": "v1.0",
+        "rule_when": "location_state.status ∈ {stale, offline, no_data, fail} 或 fix == False",
+        "severity": "notice",
+        "severity_label": "待确认",
+        "source_note": null,
+        "status_label": "定位观测陈旧 / 本次无位置解（stale_location）"
+      }
+    ],
+    "note": "派生状态一律 origin=inference；允许多条同时成立，不做单一状态覆盖；severity 只表达“是否需要人处理”，不是危险等级。",
+    "primary": {
+      "confidence": "high",
+      "confidence_note": "定位观测年龄 无（从未有过位置解）（阈值：30.0s 陈旧 / 120.0s 丢失）",
+      "evidence_ids": [
+        "location_fix"
+      ],
+      "explanation": "定位源状态 no_data：本设备未上报位置数据（拍照时不使用历史位置顶替本次观测）。本次 latitude/longitude 严格为空，界面不得用历史位置冒充当前位置（历史位置 无，仅作参考）。",
+      "id": "stale_location",
+      "layer": "derived",
+      "not_claimed": [
+        "当前位置",
+        "设备是否移动过位置（无位置解时无法判断）"
+      ],
+      "origin": "inference",
+      "origin_label": "系统推断",
+      "rule_id": "R6",
+      "rule_name": "定位观测陈旧 / 本次无位置解",
+      "rule_version": "v1.0",
+      "rule_when": "location_state.status ∈ {stale, offline, no_data, fail} 或 fix == False",
+      "severity": "notice",
+      "severity_label": "待确认",
+      "source_note": null,
+      "status_label": "定位观测陈旧 / 本次无位置解（stale_location）"
+    },
+    "primary_id": "stale_location",
+    "primary_label": "定位观测陈旧 / 本次无位置解（stale_location）",
+    "primary_severity": "notice",
+    "primary_severity_label": "待确认",
+    "rule_version": "v1.0"
+  },
+  "generated_at": "2026-10-22 16:26:26.875",
+  "generated_at_ms": 1792657586875,
+  "interaction_context": {
+    "answer_count": 0,
+    "answers": [],
+    "askable_count": 2,
+    "headline": "定位观测陈旧 / 本次无位置解（stale_location）",
+    "headline_id": "stale_location",
+    "headline_severity": "notice",
+    "headline_severity_label": "待确认",
+    "known_facts": {
+      "count": 7,
+      "counts": {
+        "inference": 2,
+        "model": 1,
+        "sensor": 4
+      },
+      "items": [
+        {
+          "evidence_ids": [
+            "imu_motion"
+          ],
+          "id": "fact_motion",
+          "origin": "sensor",
+          "origin_label": "硬件观测",
+          "rule_id": null,
+          "severity": null,
+          "text": "IMU：明显移动/晃动（Δ|a|/基线 = 12.2%，窗口 4 条真实采样）",
+          "time": "16:26:26",
+          "ts_ms": 1792657586861
+        },
+        {
+          "evidence_ids": [
+            "vision_gray"
+          ],
+          "id": "fact_gray",
+          "origin": "sensor",
+          "origin_label": "硬件观测",
+          "rule_id": null,
+          "severity": null,
+          "text": "画面（硬件观测）：平均灰度 92.08（阈值 <40.0 判遮挡）、尺寸 27508 B（阈值 <500）、采集源 device",
+          "time": "16:26:26",
+          "ts_ms": 1792657586864
+        },
+        {
+          "evidence_ids": [
+            "network_heartbeat"
+          ],
+          "id": "fact_net",
+          "origin": "sensor",
+          "origin_label": "硬件观测",
+          "rule_id": null,
+          "severity": null,
+          "text": "链路：板端心跳0.0s 前，在线（窗口 6.0s）",
+          "time": "16:26:26",
+          "ts_ms": 1792657586865
+        },
+        {
+          "evidence_ids": [
+            "location_fix"
+          ],
+          "id": "fact_loc",
+          "origin": "sensor",
+          "origin_label": "硬件观测",
+          "rule_id": null,
+          "severity": null,
+          "text": "定位：状态 no_data，本次位置 无位置解（不使用历史位置）",
+          "time": null,
+          "ts_ms": null
+        },
+        {
+          "evidence_ids": [
+            "vision_label"
+          ],
+          "id": "fact_label",
+          "origin": "model",
+          "origin_label": "模型推断",
+          "rule_id": null,
+          "severity": null,
+          "text": "模型（week8-lite-vision 模型）：标签「偏绿环境（植被/绿幕）」，分数 1.00（未校准，不等于准确率）",
+          "time": "16:26:26",
+          "ts_ms": 1792657586865
+        },
+        {
+          "evidence_ids": [
+            "imu_motion",
+            "vision_label",
+            "vision_gray"
+          ],
+          "id": "fact_device_moving_vision_ok",
+          "origin": "inference",
+          "origin_label": "系统推断",
+          "rule_id": "R3",
+          "severity": "info",
+          "text": "【推断 R3】设备正在移动，但视野正常",
+          "time": null,
+          "ts_ms": null
+        },
+        {
+          "evidence_ids": [
+            "location_fix"
+          ],
+          "id": "fact_stale_location",
+          "origin": "inference",
+          "origin_label": "系统推断",
+          "rule_id": "R6",
+          "severity": "notice",
+          "text": "【推断 R6】定位观测陈旧 / 本次无位置解（stale_location）",
+          "time": null,
+          "ts_ms": null
+        }
+      ],
+      "note": "已知事实按来源分层：硬件观测 / 模型推断 / 系统推断 —— 三者不得混装成一句结论。"
+    },
+    "must_not_claim": [
+      "摄像头遮挡/画面不可用 ⇒ 不是设备损坏（只说“画面这一路不可用，疑似遮挡”）",
+      "运动 ⇒ 不是危险、不是故障（运动量只说明设备在动）",
+      "AI 置信度 ⇒ 不是准确率",
+      "网络在线 ⇒ 不等于传感器有数据",
+      "历史观测（位置 / 画面结论 / 采样）⇒ 不等于当前状态"
+    ],
+    "note": "只问选择题；已作答 / 已静默 / 超过上限的追问会被压制成 ask=False，但依然回传并可解释原因。",
+    "pending_confirmation": [
+      "谁在移动设备（IMU 只给运动量，不识别主体，也不解释原因）",
+      "本次设备位置（本次无位置解；历史位置只是参考，不代表本次）"
+    ],
+    "preference": {
+      "config_version": "v1",
+      "desc": "只在“真的看不清画面”时才弹窗（疑似遮挡 / 置信度 < 0.4 拒识 / 空帧 / 解码失败）；week9 的静默期与同一张画面去重照旧生效 —— 不做多余打扰。",
+      "is_default": true,
+      "label": "🟡 仅在置信度极低时提醒（默认）",
+      "note": "系统默认配置（v1）：仅在置信度极低时提醒",
+      "popup": true,
+      "preference": "low_conf_only",
+      "respect_cooldown": true,
+      "rev": 0,
+      "short": "仅在置信度极低时提醒",
+      "source": "default",
+      "updated_at": null
+    },
+    "preference_note": "追问闸门第 0 层就是用户偏好：never_ask ⇒ 所有追问 ask=False（只展示、不打扰）。",
+    "questions": [
+      {
+        "answer_body": {
+          "choice": "<options[].value>",
+          "question_id": "q_location_none",
+          "request_id": null
+        },
+        "answer_endpoint": "/api/context_answer",
+        "answered_at": null,
+        "answered_choice": null,
+        "answered_choice_label": null,
+        "ask": true,
+        "asked_count": 1,
+        "because": "定位这一路：本设备未上报位置数据（拍照时不使用历史位置顶替本次观测）。历史位置只作参考，界面不会用它冒充本次位置（规则 R6）。",
+        "dedup_key": "q_location_none|定位这一路：本设备未上报位置数据（拍照时不使用历",
+        "evidence_ids": [
+          "location_fix"
+        ],
+        "filename": null,
+        "kind": "location",
+        "last_asked_at": "16:26:26",
+        "layer": "interaction",
+        "options": [
+          {
+            "description": "记录为“用户已确认本次无位置”，不再追问",
+            "effect": "note_only",
+            "label": "📍 确认“本次无位置”",
+            "value": "accept_no_fix"
+          },
+          {
+            "description": "等待下一次抓拍时由板端重新上报定位（绝不使用历史位置顶替）",
+            "effect": "retry_location",
+            "label": "📡 等下次采集再上报",
+            "value": "retry_location"
+          },
+          {
+            "description": "60 秒内不再追问",
+            "effect": "snooze",
+            "label": "🤔 稍后再说",
+            "value": "not_sure"
+          }
+        ],
+        "question": "本次没有可用的位置数据（定位状态 no_data）。是否把这次记录标记为“本次无位置”？",
+        "question_id": "q_location_none",
+        "request_id": null,
+        "rule_version": "v1.0",
+        "suppressed_reason": null
+      },
+      {
+        "answer_body": {
+          "choice": "<options[].value>",
+          "question_id": "q_motion_none",
+          "request_id": null
+        },
+        "answer_endpoint": "/api/context_answer",
+        "answered_at": null,
+        "answered_choice": null,
+        "answered_choice_label": null,
+        "ask": true,
+        "asked_count": 1,
+        "because": "IMU 只告诉我们运动量，无法识别主体与原因：可能是有人搬动，也可能是桌面震动或无意碰撞（规则 R3）。画面结论与它无关，绝不会因此判定为故障。",
+        "dedup_key": "q_motion_none|IMU 只告诉我们运动量，无法识别主体与原因：可",
+        "evidence_ids": [
+          "imu_motion"
+        ],
+        "filename": null,
+        "kind": "motion",
+        "last_asked_at": "16:26:26",
+        "layer": "interaction",
+        "options": [
+          {
+            "description": "记录为“人工确认的移动”，后续动作不受影响",
+            "effect": "note_only",
+            "label": "🚶 是我在有意搬动/移动",
+            "value": "intentional_move"
+          },
+          {
+            "description": "记录为“非预期扰动”，建议下一次评估时让设备静止",
+            "effect": "note_only",
+            "label": "💥 无意碰撞/放置抖动",
+            "value": "accidental_bump"
+          },
+          {
+            "description": "60 秒内不再追问",
+            "effect": "snooze",
+            "label": "🤔 不确定",
+            "value": "not_sure"
+          }
+        ],
+        "question": "检测到设备明显移动/晃动（Δ|a|/基线 = 12.2%），是您在有意移动设备吗？",
+        "question_id": "q_motion_none",
+        "request_id": null,
+        "rule_version": "v1.0",
+        "suppressed_reason": null
+      }
+    ],
+    "summary": "主结论：定位观测陈旧 / 本次无位置解（stale_location）（规则 R6 · 待确认）。IMU 运动口径：明显移动/晃动。画面口径：画面可用（AI 判为常规场景）。同时成立的其他状态：设备正在移动，但视野正常。冲突解决：设备正在移动，但视野正常；设备在移动、视野正常，但当前位置未知。"
+  },
+  "layers": [
+    {
+      "desc": "硬件观测与模型推断分开列：每行 = 来源 + 采集/接收时间 + 观测值 + origin",
+      "key": "observations",
+      "title": "① 原始证据"
+    },
+    {
+      "desc": "按有限规则表（R1~R9）推导：每条都回指 rule_id 与 evidence_ids，可审计",
+      "key": "derived_states",
+      "title": "② 系统推理"
+    },
+    {
+      "desc": "已知事实（分层标注）+ 待确认信息 + 歧义追问（选择题，可 snooze）",
+      "key": "interaction_context",
+      "title": "③ 交互上下文"
+    }
+  ],
+  "observations": {
+    "camera_state": {
+      "age_sec": 0.010840415954589844,
+      "capture_state": "COMPLETED",
+      "consecutive_fails": 0,
+      "fail_age_sec": null,
+      "fail_reason": null,
+      "fresh": true,
+      "has_frame": true,
+      "hint": "摄像头就绪（最近一次采集链路正常）",
+      "last_fail_time": null,
+      "last_fail_time_ms": null,
+      "last_time": "2026-10-22 16:26:26.865",
+      "last_time_ms": 1792657586865,
+      "lock_remaining": 0.0,
+      "locked": false,
+      "request_id": "hw_1792657586865_75cfa6",
+      "stale": false,
+      "stale_threshold_sec": null,
+      "status": "ready"
+    },
+    "count": 7,
+    "counts": {
+      "model": 1,
+      "sensor": 6
+    },
+    "device_state": {
+      "age_sec": 0.0,
+      "hint": "网络连通（板端心跳正常）",
+      "ip": "127.0.0.1",
+      "last_seen": 1792657586.8652072,
+      "last_seen_ms": 1792657586865,
+      "online": true,
+      "rssi": -57,
+      "window_sec": 6.0
+    },
+    "freshness_policy": {
+      "device_window_sec": 6.0,
+      "imu_offline_sec": 10.0,
+      "imu_stale_sec": 5.0,
+      "location_offline_sec": 120.0,
+      "location_stale_sec": 30.0,
+      "network_but_no_data_note": "网络连通，但传感器无新数据",
+      "no_fix_note": "照片已拍，但本次无位置数据（保留历史位置）",
+      "offline_note": "数据丢失/设备离线",
+      "stale_note": "数据陈旧"
+    },
+    "imu_motion": {
+      "age_sec": 0.014840364456176758,
+      "baseline": 9.8,
+      "deviation": 1.2,
+      "exclude_simulated": true,
+      "first_time": "16:26:26",
+      "label": "明显移动/晃动",
+      "last_time": "16:26:26",
+      "latest": {
+        "ax": 0.0,
+        "ay": 0.0,
+        "az": 11.0,
+        "collected_at": null,
+        "collected_at_ms": null,
+        "received_at": "2026-10-22 16:26:26.861",
+        "received_at_ms": 1792657586861,
+        "source": "device",
+        "t": 1792657585.861,
+        "time": "16:26:26"
+      },
+      "level": "moving",
+      "metric": "|a| = √(ax²+ay²+az²)；Δ|a| = 窗口内相对基线的最大偏离；ratio = Δ|a| / 基线（无量纲）",
+      "note": "运动量只能说明“设备在动”，不能说明是谁在动、也不能说明设备损坏 —— 证据不足时不给结论。",
+      "ratio": 0.1224,
+      "samples": 4,
+      "source": "device",
+      "span_sec": 0.0,
+      "thresholds": {
+        "min_samples": 2,
+        "shake_ratio": 0.18,
+        "still_ratio": 0.06
+      },
+      "window_samples": 12
+    },
+    "imu_state": {
+      "age_sec": 1.0,
+      "displayed_at": null,
+      "exclude_simulated": true,
+      "fail": false,
+      "fail_detail": null,
+      "fail_since_ms": null,
+      "fresh": true,
+      "hint": "IMU 数据新鲜",
+      "last_time": "2026-10-22 16:26:25.861",
+      "last_time_ms": 1792657585861,
+      "offline_at_ms": 1792657595861,
+      "offline_threshold_sec": 10.0,
+      "samples": 4,
+      "stale": false,
+      "stale_threshold_sec": 5.0,
+      "status": "online"
+    },
+    "items": [
+      {
+        "collected_at": null,
+        "id": "imu_latest",
+        "layer": "observation",
+        "origin": "sensor",
+        "origin_label": "硬件观测",
+        "received_at": "2026-10-22 16:26:26.861",
+        "source": "IMU 加速度计（QMA6100P）",
+        "text": "16:26:26 - ACC X=0.0 Y=0.0 Z=11.0（板端采集 未上报采集时间）",
+        "time": "16:26:26",
+        "ts_ms": 1792657586861
+      },
+      {
+        "id": "imu_motion",
+        "layer": "observation",
+        "origin": "sensor",
+        "origin_label": "硬件观测",
+        "source": "IMU 加速度计（4 条真实采样推导）",
+        "text": "16:26:26 - 运动量 Δ|a|=1.2 / 基线 9.8 = 12.2%（静止 ≤6% · 剧烈 >18%）→ 明显移动/晃动",
+        "time": "16:26:26",
+        "ts_ms": 1792657586861
+      },
+      {
+        "collected_at": "2026-10-22 16:26:26.864",
+        "id": "vision_gray",
+        "layer": "observation",
+        "origin": "sensor",
+        "origin_label": "硬件观测",
+        "received_at": "2026-10-22 16:26:26.865",
+        "source": "摄像头画面统计（灰度 / 尺寸）",
+        "text": "16:26:26 - 画面平均灰度 92.08（阈值 <40.0 → 画面不可用）· 尺寸 27508 B（<500 B 视为空帧）（无遮挡初判）",
+        "time": "16:26:26",
+        "ts_ms": 1792657586865
+      },
+      {
+        "id": "vision_label",
+        "layer": "observation",
+        "origin": "model",
+        "origin_label": "模型推断",
+        "source": "视觉 AI 引擎 week8-lite-vision-v1",
+        "text": "16:26:26 - AI 标签「偏绿环境（植被/绿幕）」置信度 1.00（来源 week8-lite-vision 模型 · 未校准分数≠准确率）",
+        "time": "16:26:26",
+        "ts_ms": 1792657586865
+      },
+      {
+        "id": "camera_link",
+        "layer": "observation",
+        "origin": "sensor",
+        "origin_label": "硬件观测",
+        "source": "摄像头 / 抓拍链路",
+        "text": "16:26:26 - 最近成功画面 2026-10-22 16:26:26.865（0.0s 前）· 最近失败 无",
+        "time": "16:26:26",
+        "ts_ms": 1792657586865
+      },
+      {
+        "id": "network_heartbeat",
+        "layer": "observation",
+        "origin": "sensor",
+        "origin_label": "硬件观测",
+        "source": "板端心跳 / HTTP 轮询",
+        "text": "16:26:26 - 板端心跳 0.0s 前（窗口 6.0s）→ 网络在线 · IP 127.0.0.1 · RSSI -57",
+        "time": "16:26:26",
+        "ts_ms": 1792657586865
+      },
+      {
+        "id": "location_fix",
+        "layer": "observation",
+        "origin": "sensor",
+        "origin_label": "硬件观测",
+        "source": "定位 GNSS",
+        "text": "--:--:-- - 本次无位置解（no_fix，严格为空）；历史位置 无（仅参考，不代表本次）",
+        "time": null,
+        "ts_ms": null
+      }
+    ],
+    "location_state": {
+      "accuracy_m": null,
+      "age_sec": null,
+      "collected_at": null,
+      "collected_at_ms": null,
+      "fail": false,
+      "fail_detail": null,
+      "fix": false,
+      "fix_is_current": false,
+      "fresh": false,
+      "has_fix": false,
+      "hint": "本设备未上报位置数据（拍照时不使用历史位置顶替本次观测）",
+      "historical": {
+        "age_sec": null,
+        "available": false,
+        "collected_at": null,
+        "collected_at_ms": null,
+        "latitude": null,
+        "longitude": null,
+        "note": null,
+        "received_at_ms": null,
+        "request_id": null,
+        "satellites": null
+      },
+      "last_time": null,
+      "latitude": null,
+      "longitude": null,
+      "no_fix": true,
+      "observations": 0,
+      "offline_threshold_sec": 120.0,
+      "received_at": null,
+      "received_at_ms": null,
+      "request_id": null,
+      "satellites": null,
+      "stale": true,
+      "stale_threshold_sec": 30.0,
+      "status": "no_data"
+    },
+    "note": "本层只陈述“谁、在什么时刻、观测到什么”；AI 标签属模型推断，必须标 origin=model。",
+    "sensor_role_hint": null,
+    "vision": {
+      "age_sec": 0.0,
+      "ai_status": "success",
+      "alt_label": null,
+      "blocked": false,
+      "capture_state": "COMPLETED",
+      "collected_at": "2026-10-22 16:26:26.864",
+      "collected_at_ms": 1792657586864,
+      "collected_at_source": "device",
+      "corrected": false,
+      "dark_ratio": 0.0,
+      "detail": null,
+      "engine": "week8-lite-vision-v1",
+      "filename": "photo_1792657586865.jpg",
+      "fresh": true,
+      "gray": 92.08,
+      "gray_threshold": 40.0,
+      "label": "偏绿环境（植被/绿幕）",
+      "label_origin": "week8-lite-vision 模型",
+      "low_conf_threshold": 0.4,
+      "note": "灰度/尺寸/遮挡初判是【硬件观测】；AI 标签与置信度是【模型推断】—— 两者在 UI 上必须分开呈现。",
+      "reason": "ok",
+      "received_at": "2026-10-22 16:26:26.865",
+      "received_at_ms": 1792657586865,
+      "request_id": "hw_1792657586865_75cfa6",
+      "score": 1.0,
+      "score_is_accuracy": false,
+      "size": 27508,
+      "size_threshold": 500,
+      "time": "16:26:26",
+      "usable": true,
+      "valid_sec": 120.0,
+      "verdict": "ok",
+      "verdict_label": "画面可用（AI 判为常规场景）"
+    }
+  },
+  "policy": {
+    "evidence_layers": [
+      "observations",
+      "derived_states",
+      "interaction_context"
+    ],
+    "heartbeat": {
+      "note": "网络在线 ≠ 传感器有数据，二者分开陈述（规则 R7）。",
+      "window_sec": 6.0
+    },
+    "imu_freshness": {
+      "offline_sec": 10.0,
+      "stale_sec": 5.0
+    },
+    "location": {
+      "note": "本次无位置解时严格给 null，历史位置只作参考（规则 R6）。",
+      "offline_sec": 120.0,
+      "stale_sec": 30.0
+    },
+    "motion": {
+      "metric": "Δ|a| / median(|a|)：无量纲，兼容板端 g 与 m/s² 两种单位",
+      "min_samples": 2,
+      "note": "运动量只说明“设备在动”，不说明是谁在动、也不代表危险或故障。",
+      "scope": "只统计 source=device 的真实采样；SIM 预热点不参与（避免把预热点当成“设备在动”）",
+      "shake_ratio": 0.18,
+      "still_ratio": 0.06,
+      "window_samples": 12
+    },
+    "must_not_claim": [
+      "摄像头遮挡/画面不可用 ⇒ 不得说成“设备损坏 / 硬件故障”（规则 R5）",
+      "只有板端自报 IMU fail 时才允许出现“故障”字样（规则 R2）",
+      "AI 置信度不是准确率（score_is_accuracy = False）",
+      "运动量不说明主体与原因，也不代表危险（规则 R3）",
+      "网络在线 ≠ 传感器有数据（规则 R7）",
+      "历史值（位置 / 画面结论 / 采样）不得冒充当前状态"
+    ],
+    "questions": {
+      "answer_keep": 40,
+      "answer_silence_sec": 300.0,
+      "max_questions": 2,
+      "min_interval_sec": 60.0,
+      "note": "已作答 / 已 snooze / 超出上限的追问会被压制，但仍回传 ask=False + suppressed_reason。",
+      "preference": {
+        "config_version": "v1",
+        "desc": "只在“真的看不清画面”时才弹窗（疑似遮挡 / 置信度 < 0.4 拒识 / 空帧 / 解码失败）；week9 的静默期与同一张画面去重照旧生效 —— 不做多余打扰。",
+        "is_default": true,
+        "label": "🟡 仅在置信度极低时提醒（默认）",
+        "note": "系统默认配置（v1）：仅在置信度极低时提醒",
+        "popup": true,
+        "preference": "low_conf_only",
+        "respect_cooldown": true,
+        "rev": 0,
+        "short": "仅在置信度极低时提醒",
+        "source": "default",
+        "updated_at": null
+      },
+      "preference_note": "week12：never_ask ⇒ 所有追问 ask=False（只展示、不打扰）；其余偏好照旧受静默期与去重约束。",
+      "snooze_sec": 60.0,
+      "style": "只问选择题（一次点击即可消解歧义）；选项 effect ∈ {note_only, retake, retry_location, snooze}"
+    },
+    "rule_version": "v1.0",
+    "rules": [
+      {
+        "derived": "device_offline",
+        "name": "设备心跳中断",
+        "rule_id": "R1",
+        "severity": "warning",
+        "severity_label": "需处理",
+        "when": "距上次板端心跳 > 6s（DEVICE_ONLINE_WINDOW）"
+      },
+      {
+        "derived": "imu_hardware_fault",
+        "name": "板端自报 IMU 故障（唯一允许说“故障”的规则）",
+        "rule_id": "R2",
+        "severity": "warning",
+        "severity_label": "需处理",
+        "when": "imu_state.status == 'fail'"
+      },
+      {
+        "derived": "device_moving_vision_ok",
+        "name": "运动 + 视野正常（冲突解决：运动 ≠ 危险 ≠ 故障）",
+        "rule_id": "R3",
+        "severity": "info",
+        "severity_label": "信息",
+        "when": "IMU 运动 level ∈ {moving, shaking} 且 画面 verdict == 'ok'（证据新鲜）"
+      },
+      {
+        "derived": "moving_with_unusable_frame",
+        "name": "运动 + 画面不可用",
+        "rule_id": "R4",
+        "severity": "notice",
+        "severity_label": "待确认",
+        "when": "IMU 运动 level ∈ {moving, shaking} 且 画面 verdict ∈ {obstructed, uncertain, no_frame, error}"
+      },
+      {
+        "derived": "camera_obstructed_but_system_ok",
+        "name": "仅画面一路不可用（其它源正常）",
+        "rule_id": "R5",
+        "severity": "notice",
+        "severity_label": "待确认",
+        "when": "网络在线 且 IMU 未判运动 且 画面 verdict ∈ {obstructed, uncertain}"
+      },
+      {
+        "derived": "stale_location",
+        "name": "定位观测陈旧 / 本次无位置解",
+        "rule_id": "R6",
+        "severity": "notice",
+        "severity_label": "待确认",
+        "when": "location_state.status ∈ {stale, offline, no_data, fail} 或 fix == False"
+      },
+      {
+        "derived": "network_ok_but_no_sensor_data",
+        "name": "网络在线但传感器无新数据",
+        "rule_id": "R7",
+        "severity": "notice",
+        "severity_label": "待确认",
+        "when": "网络在线 且 imu_state.status ∈ {stale, no_data, offline}"
+      },
+      {
+        "derived": "system_ok",
+        "name": "各源新鲜且画面正常",
+        "rule_id": "R8",
+        "severity": "info",
+        "severity_label": "信息",
+        "when": "网络在线 且 IMU online 且 画面 verdict == 'ok'"
+      },
+      {
+        "derived": "insufficient_evidence",
+        "name": "证据不足",
+        "rule_id": "R9",
+        "severity": "info",
+        "severity_label": "信息",
+        "when": "没有任何可用的源观测（未抓拍 / 未收到采样 / 未心跳）"
+      }
+    ],
+    "severity_label": {
+      "info": "信息",
+      "notice": "待确认",
+      "warning": "需处理"
+    },
+    "severity_rank": {
+      "info": 1,
+      "notice": 2,
+      "warning": 3
+    },
+    "vision_evidence": {
+      "empty_frame_bytes": 500,
+      "engine": "week8-lite-vision-v1",
+      "gray_block_max": 40.0,
+      "low_conf": 0.4,
+      "note": "灰度/尺寸/遮挡初判是硬件观测；标签与分数是模型推断（未校准，≠ 准确率）。",
+      "score_is_accuracy": false,
+      "valid_sec": 120.0
+    }
+  },
+  "rule_version": "v1.0",
+  "server_time": "2026-10-22 16:26:26.875",
+  "status": "ok",
+  "topic": {
+    "bound_to_latest": true,
+    "filename": "photo_1792657586865.jpg",
+    "note": "上下文默认绑定最近一次采集；可用 ?request_id= / ?filename= 精确指定某一次（week11 可溯源要求）。",
+    "request_id": "hw_1792657586865_75cfa6"
+  }
+}

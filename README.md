@@ -1,27 +1,26 @@
 # 人工智能交互原型设计 — ESP32-S3-EYE 智能体项目
 
-## 项目简介
-
-基于 ESP32-S3-EYE 开发板，构建“传感器采集 + Web 大屏展示 + 远程控制 + AI 自然语言交互 + BLE 蓝牙 + 语音对话 + 视觉推理”的完整 AIoT 多模态交互原型系统。
+基于 ESP32-S3-EYE 开发板构建的「传感器采集 + Web 展示 + 远程控制 + AI 自然语言交互 + 语音 + 视觉推理」多模态交互原型系统。项目已从本地 Flask 服务迁移部署到学校 VPS，支持真机联网上报与远程验证。
 
 ## 系统架构
 
+```
 ESP32-S3-EYE (QMA6100P IMU / OV2640 摄像头)
-│ WiFi (HTTP)
-▼
-本地 Flask 服务器 (充当 VPS)
-│
-├── 智谱 GLM (AI 对话 + Function Calling)
-├── 阿里云百炼 (语音识别 ASR + 语音合成 TTS)
-├── 轻量级视觉引擎 (场景分类与遮挡判定)
-▼
-Web 前端 (深色控制台 + IMU波形图 + 照片画廊 + AI 聊天 + 语音交互)
-▲
-│ BLE
-│
+   │  WiFi (HTTP, 带平台 Basic Auth)
+   ▼
+学校 VPS: http://123.58.43.162/groups/huangyuting/
+   │  Flask 后端 (server/app.py, 监听 0.0.0.0:8000)
+   │  ├─ 采集/状态机/命令队列/离线补传
+   │  ├─ 视觉推理（低分拒识 / 主动询问 / 用户纠错）
+   │  └─ 智谱 GLM (对话+Function Calling) / 阿里云百炼 (ASR+TTS, 需 API Key)
+   ▼
+Web 前端 (深色控制台 + IMU 波形 + 照片画廊 + AI 聊天 + 语音交互)
+   ▲
+   │ BLE
 手机 BLE 调试助手
+```
 
-## 每周任务与对应里程碑标签
+## 每周任务与里程碑
 
 | 周次 | 任务 | Git 标签 |
 | :--- | :--- | :--- |
@@ -33,47 +32,69 @@ Web 前端 (深色控制台 + IMU波形图 + 照片画廊 + AI 聊天 + 语音�
 | 第6周 | 语音任务澄清、中途停止、请求隔离 | `week6-complete` |
 | 第7周 | 按需图像采集、防旧图机制、遮挡灰度警告 | `week7-complete` |
 | 第8周 | 视觉推理反馈、置信度打分、低分拒识与人工纠错 | `week8-complete` |
+| 第9~15周 | 主动询问、多源状态、交互上下文、用户纠错、断网补传、幂等与TTL | 见 commit 记录 |
+| 第16周 | 用任务与运行数据检验体验（成功率/延迟指标 + 操作日志） | `week16` 相关提交 |
+| 第17周 | 个人项目迁移与独立修改 | `week17` 相关提交 |
+| 第18周 | 现场验收与联合复盘（VPS 部署 + 真机验证） | 本分支 |
+
+## VPS 部署说明（第18周）
+
+### 平台环境
+- Python 3.12 / Debian，无外网，**禁止服务器 pip install**
+- 仅监听 `0.0.0.0:8000`，运行时 `/app` 为**只读文件系统**
+- 外部网址前缀 `/groups/huangyuting/`，网关会剥掉该前缀 → 前端必须用**相对路径**
+- 平台开启 HTTP Basic Auth，所有请求（含开发板）必须带 `Authorization` 头
+
+### 关键适配（本次修改内容）
+| 文件 | 修改 |
+| :--- | :--- |
+| `server/app.py` | ① 端口 5000→8000；② 优先加载 `./packages` 离线依赖；③ 只读 FS 自动回退到 `/tmp/imu_web_demo_data`（照片/台账/日志/偏好/队列）；④ 历史照片目录只读也可读（恢复部署前旧照片）；⑤ 默认偏好改 `never_ask`（无 AI 依赖时置信度恒0，关闭反复弹窗） |
+| `server/templates/*.html` | 全部 `fetch('/api/...')` → `./api/...`；静态资源与 `/photos/` 改相对路径；URL 无尾斜杠时自动补全 |
+| `main/imu_web_demo.c` | WiFi 改为 `Xiaomi_037C` / `12345678`；`SERVER_URL` 指向 VPS；4 处请求补 Basic Auth 头（否则 401） |
+| `server.py` | VPS 入口：importlib 按文件路径加载 `server/app.py`（规避与 `server/` 目录同名冲突），并从 `_deps/` 加载离线依赖 |
+| `requirements.txt` | 依赖清单（Flask/Pillow/requests；numpy/cv2/dashscope 可选） |
+| `sim_board.py` | 纯标准库硬件模拟器：循环 poll→抓拍→上传照片→ack，输出成功率/延迟统计，带平台认证头 |
+| `cleanup_temp.ps1` | 临时文件清理脚本（默认只读预览，`-Delete` 移入回收站） |
+| `deploy.json` | 平台部署配置 `{"action":"start","runtime":"python","entry":"server.py"}` |
+
+### 离线依赖
+服务器无外网，依赖需本地下载后随代码上传：
+```cmd
+pip download -r requirements.txt -d packages --platform manylinux2014_x86_64 --python-version 312 --implementation cp --abi cp312 --only-binary=:all:
+```
+上传后把 wheel 解压到 `_deps/`，入口 `server.py` 会加入 `sys.path`。
+
+### 烧录与验证
+- ESP32-S3 通过 USB 连接，用 ESP-IDF 5.4.4 编译（注意项目配置用 Python 3.14 环境），esptool 烧录到 COM 口。
+- 开发板接 `Xiaomi_037C` 热点后自动上报；浏览器访问 VPS 网址，输入平台账号密码即可查看实时数据。
+- 无硬件时用 `python sim_board.py --rounds 20 --interval 3` 生成访问记录，再用 `python server/calc_metrics.py` 计算指标（第16周报告）。
 
 ## 目录结构
 
-```text
+```
 imu_web_demo/
 ├── main/                      # 板端代码
 │   ├── imu_web_demo.c         # 主程序（IMU + WiFi + BLE + HTTP）
 │   └── CMakeLists.txt
 ├── server/                    # 服务端代码
-│   ├── app.py                 # Flask 服务器（接收 + 状态机 + AI + 语音 + 视觉）
+│   ├── app.py                 # Flask 服务器（采集/状态机/AI/语音/视觉）
 │   ├── templates/index.html   # 前端页面
-│   └── static/                # 静态资源（图标、合成音频等）
+│   ├── calc_metrics.py        # 指标计算（第16周）
+│   └── static/                # 静态资源
+├── server.py                  # VPS 部署入口
+├── sim_board.py               # 硬件模拟器
+├── requirements.txt           # 依赖清单
+├── cleanup_temp.ps1           # 临时文件清理
+├── deploy.json                # 平台部署配置
 ├── docs/                      # 项目文档与测试证据
-│   ├── week4_ai_ble.md
-│   └── README.md
-├── managed_components/        # ESP-IDF 第三方组件
 ├── CMakeLists.txt
-├── sdkconfig
+├── sdkconfig.defaults
 └── README.md
+```
 
+## 验证方法（按任务卡）
+每周遵循统一原则：**板端 / VPS 原始记录 / Web 显示三处一致可追溯** + **失败状态如实呈现** + **保留 request_id 证据**。
+重点可演示周次：第1周（实时 IMU）、第2周（远程抓拍回执）、第7周（按需取图）、第14周（断网补传）、第16周（指标对照）。
+第5/6/13周涉及语音与端侧 AI 推理，VPS 无法线装依赖，按任务卡「备用路径」如实标注为待补验。
 
----
-
-### 📄 文件 2：`docs/README.md`
-
-请把 `D:\esp_project\imu_web_demo\imu_web_demo\docs\README.md` 的内容替换为：
-
-```markdown
-# 项目文档索引
-
-## 各周文档与验证证据
-
-| 周次 | 核心实现 | 验证证据/文档说明 |
-| :--- | :--- | :--- |
-| 第1周 | IMU 采集与 Web 展示 | 包含失败三态显示、单位校验 (详见 Git 历史) |
-| 第2周 | 远程拍照与状态回执 | 状态机 PENDING -> COMPLETED 流转 |
-| 第3周 | 按键触发与断网反馈 | 断网时本地 LED 反馈与防误报验证 |
-| 第4周 | AI 自然语言与 BLE | [week4_ai_ble.md](./week4_ai_ble.md) (记录大模型接入与蓝牙固定 MAC) |
-| 第5周 | 语音输入与播报 | 成功跑通 ASR -> 智谱 -> TTS 音频合成与网页播放 |
-| 第6周 | 任务澄清与停止 | 测试了中途打断与迟到请求隔离 (防串台) |
-| 第7周 | 按需图像采集 | 验证了防旧图机制、遮挡黄条警告、离线波形冻结 |
-| 第8周 | 视觉推理与人工纠错 | 验证了真实特征打分、低分拒识 (<0.4) 与修改标签闭环 |
-
-> **说明**：项目的完整迭代过程除了代码外，也详细保留在 Git 的 Commit 记录与各周里程碑 Tag 中。老师可通过 `git log` 或 `git checkout weekX-complete` 查看任意时间节点的状态。
+> 完整迭代过程见 Git 提交记录与各周里程碑 Tag：`git log --oneline` 或 `git checkout weekX-complete`。
