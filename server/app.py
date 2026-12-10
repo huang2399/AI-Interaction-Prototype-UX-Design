@@ -1,6 +1,42 @@
+# ---- VPS offline deployment: prefer locally vendored wheels under ./packages ----
+import sys, os; sys.path.append(os.path.join(os.path.dirname(__file__), 'packages'))
+
 from flask import Flask, request, jsonify, send_from_directory, render_template
 import time, threading, os, glob, json, math, random, re, tempfile, uuid
 from collections import deque
+
+# ---- 只读文件系统兼容：平台运行时常把应用目录挂载为只读 ----
+# 若首选目录不可写，自动回退到 /tmp 下，保证照片/台账/日志/偏好写入不再 500。
+_RW_FALLBACK = os.path.join(tempfile.gettempdir(), 'imu_web_demo_data')
+
+def _writable_dir(path):
+    try:
+        os.makedirs(path, exist_ok=True)
+        probe = os.path.join(path, '.__wtest')
+        with open(probe, 'w') as _f:
+            _f.write('x')
+        os.remove(probe)
+        return path
+    except Exception:
+        fb = os.path.join(_RW_FALLBACK, 'photos')
+        os.makedirs(fb, exist_ok=True)
+        print(f"[Writable] 只读目录 {path} -> 回退 {fb}", flush=True)
+        return fb
+
+def _writable_file(path):
+    parent = os.path.dirname(path)
+    try:
+        os.makedirs(parent, exist_ok=True)
+        probe = os.path.join(parent, '.__wtest')
+        with open(probe, 'w') as _f:
+            _f.write('x')
+        os.remove(probe)
+        return path
+    except Exception:
+        os.makedirs(_RW_FALLBACK, exist_ok=True)
+        fb = os.path.join(_RW_FALLBACK, os.path.basename(path))
+        print(f"[Writable] 只读文件 {path} -> 回退 {fb}", flush=True)
+        return fb
 
 # ---- DashScope (Aliyun Bailian) for ASR + TTS ----
 DASHSCOPE_API_KEY = os.environ.get("DASHSCOPE_API_KEY", "")
@@ -20,8 +56,7 @@ except ImportError:
 except Exception as e:
     print(f"【语音】[!] DashScope 初始化失败: {e}")
 
-VOICE_DIR = os.path.join(os.path.dirname(__file__), 'static', 'voice')
-os.makedirs(VOICE_DIR, exist_ok=True)
+VOICE_DIR = _writable_dir(os.path.join(os.path.dirname(__file__), 'static', 'voice'))
 
 app = Flask(__name__)
 # Photo storage is resolved relative to this file so the app keeps working when
@@ -30,19 +65,23 @@ _BASE_DIR = os.path.dirname(os.path.abspath(__file__))      # <repo>/server
 _PROJECT_DIR = os.path.dirname(_BASE_DIR)                   # <repo>
 _LEGACY_PHOTO_DIR = r'D:\esp_project\imu_web_demo\photos'
 _LEGACY_LEDGER_FILE = r'D:\esp_project\imu_web_demo\server\photos_ledger.json'
-UPLOAD_FOLDER = os.path.join(_PROJECT_DIR, 'photos')
+# 历史照片目录（只读区也要能读）：即使写入回退到 /tmp，仍要能看到部署前上传的旧照片
+HISTORY_PHOTO_DIR = os.path.join(_PROJECT_DIR, 'photos')
+UPLOAD_FOLDER = _writable_dir(HISTORY_PHOTO_DIR)
 if not os.path.isdir(UPLOAD_FOLDER) and os.path.isdir(_LEGACY_PHOTO_DIR):
-    UPLOAD_FOLDER = _LEGACY_PHOTO_DIR                       # keep serving old data
-LEDGER_FILE = os.path.join(_BASE_DIR, 'photos_ledger.json')
-if not os.path.exists(LEDGER_FILE) and os.path.exists(_LEGACY_LEDGER_FILE):
-    LEDGER_FILE = _LEGACY_LEDGER_FILE
+    UPLOAD_FOLDER = _writable_dir(_LEGACY_PHOTO_DIR)        # keep serving old data
+PHOTO_DIRS = list(dict.fromkeys([UPLOAD_FOLDER, HISTORY_PHOTO_DIR, _LEGACY_PHOTO_DIR]))
+LEDGER_FILE = _writable_file(os.path.join(_BASE_DIR, 'photos_ledger.json'))
+if (LEDGER_FILE == os.path.join(_BASE_DIR, 'photos_ledger.json')
+        and not os.path.exists(LEDGER_FILE) and os.path.exists(_LEGACY_LEDGER_FILE)):
+    LEDGER_FILE = _writable_file(_LEGACY_LEDGER_FILE)
 MIN_PHOTO_SIZE = 500  # reject images smaller than 500 bytes (corrupt/empty)
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 # ---------------- Week16: Operation Log (user testing instrumentation) ----------------
 # Structured log for user-facing operations: capture trigger/completion, network toggle.
 # Format: timestamp_iso | operation | result | duration_ms | detail
-OP_LOG_FILE = os.path.join(_BASE_DIR, 'operation.log')
+OP_LOG_FILE = _writable_file(os.path.join(_BASE_DIR, 'operation.log'))
 _op_log_lock = threading.Lock()
 _op_capture_start = {}   # rid -> (start_time_ms, source)  用于计算抓拍耗时
 
@@ -1893,9 +1932,9 @@ def api_context_answer():
 #   * 后端唯一权威：/api/prompt_check 在【弹窗之前】必须先查这份偏好 —— never_ask ⇒ 只亮黄条 + 后台记录，绝不弹窗；
 #   * 与既有防打扰策略的关系写死在 payload.effect 里：never_ask 连 week11 追问也一并关闭（只展示不追问），
 #     always_ask 不受 week9 的 30s 静默期与“同一张画面去重”限制（用户明确要求“总提醒”）。
-PREF_FILE = os.path.join(_BASE_DIR, 'preferences.json')   # 独立配置文件（原子写入，重启不丢）
+PREF_FILE = _writable_file(os.path.join(_BASE_DIR, 'preferences.json'))   # 独立配置文件（原子写入，重启不丢）
 PREF_VERSION_DEFAULT = "v1"                               # 默认配置的版本号（“恢复默认”回到这里）
-PREF_DEFAULT = "low_conf_only"                            # 默认偏好：仅在置信度极低时提醒
+PREF_DEFAULT = "never_ask"                                # 默认偏好：VPS 无法线装 AI 推理依赖，置信度恒为 0 → 关闭主动弹窗（只亮黄条）
 PREF_KEEP_EVENTS = 80                                     # 决策日志持久化上限
 PREF_SHOW_EVENTS = 24                                     # 面板一次展示多少条
 PREF_KEEP_HISTORY = 30                                    # 版本历史保留条数
@@ -2439,7 +2478,7 @@ _pref_load()                        # 启动即载入（不存在则写出默认
 #     已送达历史只保留最近 NET_QUEUE_HISTORY 条，待发送的一条都不丢。
 NETWORK_SIMULATED_OFFLINE = os.environ.get("NETWORK_SIMULATED_OFFLINE", "").strip().lower() in \
     ("1", "true", "yes", "on")     # 系统变量：启动即视为断网（也可用 /api/network/toggle 手动切换）
-QUEUE_FILE = os.path.join(_BASE_DIR, 'offline_queue.json')
+QUEUE_FILE = _writable_file(os.path.join(_BASE_DIR, 'offline_queue.json'))
 NET_QUEUE_HISTORY = 50            # 已送达记录保留上限（防队列文件无限增长）
 NET_QUEUE_PREVIEW = 20            # /api/network/status 最多回传多少条待发送明细
 NET_RESTORE_STEP_SECONDS = 0.25   # 每条补传之间的间隔（前端看得见“补传中... X/Y”）
@@ -2542,7 +2581,7 @@ def _net_item_public(item, now_ms=None, idx=None, total=None):
         "resent_bytes": item.get("resent_bytes"), "resent_count": item.get("resent_count"),
         "mode": item.get("mode"), "reason": item.get("reason"), "detail": item.get("detail"),
         "error": item.get("last_error"),
-        "local_exists": (not name) or os.path.exists(os.path.join(UPLOAD_FOLDER, name)),
+        "local_exists": (not name) or any(os.path.exists(os.path.join(d, name)) for d in PHOTO_DIRS),
     }
     if idx is not None:
         doc["order_index"] = idx
@@ -3766,18 +3805,25 @@ def ledger_load():
         except Exception:
             ledger = []
     known = {e.get("name") for e in ledger}
-    for fn in sorted(os.listdir(UPLOAD_FOLDER)):
-        if fn.endswith('.jpg') and fn not in known:
-            p = os.path.join(UPLOAD_FOLDER, fn)
-            ledger.append({"name": fn, "ts": os.path.getmtime(p),
-                           "ts_ms": int(os.path.getmtime(p) * 1000),
-                           "size": os.path.getsize(p), "status": "stored", "kind": "photo"})
+    for photo_dir in PHOTO_DIRS:
+        try:
+            names = sorted(os.listdir(photo_dir))
+        except Exception:
+            continue
+        for fn in names:
+            if fn.endswith('.jpg') and fn not in known:
+                p = os.path.join(photo_dir, fn)
+                ledger.append({"name": fn, "ts": os.path.getmtime(p),
+                               "ts_ms": int(os.path.getmtime(p) * 1000),
+                               "size": os.path.getsize(p), "status": "stored", "kind": "photo"})
+                known.add(fn)
     for e in ledger:
         if not e.get("name"):
             continue        # week7 失败记录（无图片文件）：保留元数据，不做文件校验
         e.setdefault("kind", "photo")
         e.setdefault("ts_ms", int(float(e.get("ts") or 0) * 1000))   # 旧记录补齐毫秒字段
-        if e.get("status") == "stored" and not os.path.exists(os.path.join(UPLOAD_FOLDER, e["name"])):
+        if e.get("status") == "stored" and not any(
+                os.path.exists(os.path.join(d, e["name"])) for d in PHOTO_DIRS):
             e["status"] = "cleaned"
     # week10: 旧记录补齐三种时间字段（历史数据没有板端采集时间 → 如实标注 unknown，绝不冒充）
     for e in ledger:
@@ -4357,12 +4403,12 @@ def submit_prompt_action(action, prompt_id=None, request_id=None, filename=None,
 @app.route('/api/trigger_capture', methods=['POST'])
 def trigger_capture():
     """week7 单张采集入口（网页“立即抓拍”按钮）。
-    op_log('capture_trigger', 'attempt', 0, '>>> ENTER /api/trigger_capture')  # week16: 入口无条件记录
-      1) 被锁定（连续 2 次未取得有效采集）→ 423 + 剩余秒数，前端提示“设备离线，抓拍已锁定”；
+    1) 被锁定（连续 2 次未取得有效采集）→ 423 + 剩余秒数，前端提示“设备离线，抓拍已锁定”；
       2) 设备未联机 → 如实报失败并计入连续失败（绝不下发一个假任务让界面糊弄过去）；
       3) 上一次采集还没结束 → 409 busy，保证“每次抓拍 = 一次真实硬件采集”；
     每次下发都生成/采用一个 request_id，并与板端回传图片在台账里逐条对应。
     """
+    op_log('capture_trigger', 'attempt', 0, '>>> ENTER /api/trigger_capture')  # week16: 入口无条件记录
     d = request.get_json(silent=True) or {}
     source = (d.get("source") or request.args.get('source') or 'web').strip() or 'web'
     rid = (d.get("request_id") or "").strip() or _mint_capture_id()
@@ -5080,7 +5126,10 @@ def upload_location():
 
 @app.route('/photos/<filename>')
 def get_photo(filename):
-    return send_from_directory(UPLOAD_FOLDER, filename)
+    for photo_dir in PHOTO_DIRS:
+        if os.path.isfile(os.path.join(photo_dir, filename)):
+            return send_from_directory(photo_dir, filename)
+    return send_from_directory(UPLOAD_FOLDER, filename)   # 保持原有 404 行为
 
 # ---------------- timer scheduler (cloud-side auto capture) ----------------
 timer_lock = threading.Lock()
@@ -6140,4 +6189,4 @@ if __name__ == '__main__':
     print(f"   Ready   : {'[OK] 可用' if key_ok else '[!!] 缺少 API Key'}")
     print("=" * 55)
     net_startup_check()      # week14: 如实汇报本地缓存队列；上次断网遗留的待发送数据 → 启动即补传
-    app.run(host='0.0.0.0', port=5000, threaded=True)
+    app.run(host='0.0.0.0', port=8000, threaded=True)

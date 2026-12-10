@@ -34,19 +34,23 @@
 
 #if USE_STATIC_IP_ENV == 0
 // ---- Xiaomi_037C hotspot (DHCP) ----
-#define WIFI_SSID "hotspot"
+#define WIFI_SSID "Xiaomi_037C"
 #define WIFI_PASS "12345678"
-#define SERVER_URL "http://192.168.239.56:5000"
+#define SERVER_URL "http://123.58.43.162/groups/huangyuting/api"
 #else
 // ---- Windows hotspot (Static IP) ----
-#define WIFI_SSID "hotspot"
+#define WIFI_SSID "Xiaomi_037C"
 #define WIFI_PASS "12345678"
-#define SERVER_URL "http://192.168.239.56:5000"
+#define SERVER_URL "http://123.58.43.162/groups/huangyuting/api"
 #define STATIC_IP  "192.168.137.100"
 #define STATIC_GW  "192.168.137.1"
 #define STATIC_MASK "255.255.255.0"
 #endif
 // ===========================================
+
+// VPS 平台开启 HTTP Basic 认证：所有请求必须带 Authorization 头，否则返回 401
+#define HTTP_AUTH_HEADER "Authorization"
+#define HTTP_AUTH_VALUE  "Basic aHVhbmd5dXRpbmc6M2RxVmpGOGVfVFN2NE04dnZFeHE2ZlRS"
 
 // ================= Camera pins (ESP32-S3-EYE OV2640) =================
 #define CAM_PIN_PWDN    -1
@@ -131,7 +135,7 @@ static void rid_mark_seen(const char *rid) {
 
 static void send_command_ack(const char *rid, int cid, const char *status) {
     char url[128], payload[256];
-    snprintf(url, sizeof(url), "%s/api/device/ack", SERVER_URL);
+    snprintf(url, sizeof(url), "%s/device/ack", SERVER_URL);
     int n = snprintf(payload, sizeof(payload),
         "{\"request_id\":\"%s\",\"command_id\":%d,\"status\":\"%s\"}",
         rid, cid, status);
@@ -140,6 +144,7 @@ static void send_command_ack(const char *rid, int cid, const char *status) {
     };
     esp_http_client_handle_t cli = esp_http_client_init(&cfg);
     esp_http_client_set_header(cli, "Content-Type", "application/json");
+    esp_http_client_set_header(cli, HTTP_AUTH_HEADER, HTTP_AUTH_VALUE);
     esp_err_t err = esp_http_client_open(cli, (int)n);
     if (err == ESP_OK) {
         esp_http_client_write(cli, payload, n);
@@ -375,7 +380,7 @@ static void imu_post(float x, float y, float z) {
     static char payload[64];
     int len = snprintf(payload, sizeof(payload), "{\"x\":%.2f,\"y\":%.2f,\"z\":%.2f}", x, y, z);
     esp_http_client_config_t cfg = {
-        .url = SERVER_URL "/api/device/upload_imu",
+        .url = SERVER_URL "/device/upload_imu",
         .method = HTTP_METHOD_POST,
         .timeout_ms = IMU_HTTP_TIMEOUT,
     };
@@ -383,6 +388,7 @@ static void imu_post(float x, float y, float z) {
     if (!c) { ESP_LOGW(TAG, "[IMU] Skip: Network busy (client init)"); return; }
     int status = 0; bool ok = false;
     esp_http_client_set_header(c, "Content-Type", "application/json");
+    esp_http_client_set_header(c, HTTP_AUTH_HEADER, HTTP_AUTH_VALUE);
     if (esp_http_client_open(c, len) == ESP_OK
         && esp_http_client_write(c, payload, len) == len
         && esp_http_client_fetch_headers(c) >= 0) {
@@ -580,11 +586,12 @@ static void btn_init(void) {
 // Returns: 1=valid task, 0=no task, -1=error
 static int poll_server_for_task(void) {
     char url[128];
-    snprintf(url, sizeof(url), "%s/api/device/poll", SERVER_URL);
+    snprintf(url, sizeof(url), "%s/device/poll", SERVER_URL);
     esp_http_client_config_t config = {
         .url = url, .method = HTTP_METHOD_GET, .timeout_ms = 3000,
     };
     esp_http_client_handle_t client = esp_http_client_init(&config);
+    esp_http_client_set_header(client, HTTP_AUTH_HEADER, HTTP_AUTH_VALUE);
     char response[512] = {0};
     esp_err_t err = esp_http_client_open(client, 0);
     if (err != ESP_OK) {
@@ -712,13 +719,14 @@ static int capture_and_upload(void) {
     int ftr_len = snprintf(g_part_ftr, sizeof(g_part_ftr), "\r\n--%s--\r\n", boundary);
     int total_len = trigger_len + hdr_len + (int)fb->len + ftr_len;
 
-    snprintf(g_url, sizeof(g_url), "%s/api/device/upload_photo", SERVER_URL);
+    snprintf(g_url, sizeof(g_url), "%s/device/upload_photo", SERVER_URL);
     esp_http_client_config_t config = {
         .url = g_url, .method = HTTP_METHOD_POST, .timeout_ms = 15000, .buffer_size = 2048,
     };
     esp_http_client_handle_t client = esp_http_client_init(&config);
     snprintf(g_ct, sizeof(g_ct), "multipart/form-data; boundary=%s", boundary);
     esp_http_client_set_header(client, "Content-Type", g_ct);
+    esp_http_client_set_header(client, HTTP_AUTH_HEADER, HTTP_AUTH_VALUE);
 
     esp_err_t err = esp_http_client_open(client, total_len);
     if (err != ESP_OK) {

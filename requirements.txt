@@ -1,0 +1,26 @@
+# ============================================================
+# ESP32 IMU Web Demo - VPS (Linux x86_64 / Python 3.12) 依赖清单
+# 本地 Windows 用 pip download 下载到 ./packages 后随代码一起上传。
+# 服务器上禁止 pip install：app.py 会把 ./packages 加入 sys.path 直接加载。
+# ============================================================
+
+# ---- 核心依赖（服务器运行必需）----
+Flask
+Werkzeug
+Jinja2
+MarkupSafe
+click
+itsdangerous
+blinker
+
+# ---- 可选增强（app.py 内有 try/except，缺失可自动降级）----
+Pillow                      # 遮挡初判灰度统计；缺失时只按文件大小判定
+requests                    # 部分测试脚本/离线补传使用
+
+# 以下三项体积较大且无外网环境下无 Key/无模型时不会用到，默认注释：
+# numpy                     # AI 推理/图像处理；缺失时走纯 Python 降级
+# opencv-python-headless    # 图像分析；headless 版无 GUI 依赖，适合 VPS
+# dashscope                 # 阿里百炼 ASR/TTS；无 API Key 时自动禁用
+
+# 注：如需启用上面三项，删掉对应行首的 '#' 再重新 pip download。
+# 若想锁定版本以确保可复现，可在 pip download 后按实际下载结果补上 ==x.y.z。

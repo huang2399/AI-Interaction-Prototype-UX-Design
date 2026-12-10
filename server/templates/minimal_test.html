@@ -65,7 +65,7 @@ function fileSelected(ev) {
 }
 function testFetch() {
   log('testFetch: sending to /api/network/status');
-  fetch('/api/network/status')
+  fetch('./api/network/status')
     .then(function(r){ return r.json(); })
     .then(function(j){
       log('fetch OK: mode=' + (j.mode || '?') + ' pending=' + (j.counters ? j.counters.queued : '?'));
@@ -81,7 +81,7 @@ function testAbort() {
   var ctrl = new AbortController();
   var t = setTimeout(function(){ ctrl.abort(); log('testAbort: ABORTED after 3s'); }, 3000);
   $('fetch_status').textContent = 'fetching with 3s timeout...';
-  fetch('/api/network/status', {signal: ctrl.signal})
+  fetch('./api/network/status', {signal: ctrl.signal})
     .then(function(r){ clearTimeout(t); return r.json(); })
     .then(function(j){ log('testAbort: completed before timeout, mode=' + (j.mode||'?')); })
     .catch(function(e){
