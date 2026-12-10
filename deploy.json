@@ -1,12 +1,1 @@
-{
-  "_note": "示例配置：上传时重命名为 deploy.json 放到 /workspace/control/deploy.json。字段名请按你所在平台的文档微调；核心要求是工作目录 /workspace/app、监听 0.0.0.0:8000。",
-  "name": "imu_web_demo",
-  "runtime": "python3.12",
-  "working_dir": "/workspace/app",
-  "entrypoint": "server/app.py",
-  "start_command": "python server/app.py",
-  "host": "0.0.0.0",
-  "port": 8000,
-  "route_prefix": "/groups/huangyuting/",
-  "health_check": "/api/status"
-}
+{"action":"start","runtime":"python","entry":"server.py"}
