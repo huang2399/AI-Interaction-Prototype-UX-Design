@@ -196,7 +196,7 @@ try:
 except ImportError:
     _np = None
     _NP_AVAILABLE = False
-    print("【视觉推理】[!] 未安装 NumPy，/api/infer_image 将返回 error（pip install numpy 可启用）")
+    print("【视觉推理】[i] 未安装 NumPy → 自动启用纯 Pillow 降级特征后端（识别照常可用；装 numpy 可加速并相同结果）")
 
 try:
     import cv2 as _cv2
@@ -222,8 +222,8 @@ AI_LABELS = [
     "细节丰富的杂色场景",
     "常规场景（亮度与彩度均衡，无强烈色偏）",
 ]
-print(f"【视觉推理】引擎 {INFER_ENGINE} 就绪 · 特征后端 "
-      f"{'opencv' if _CV2_AVAILABLE else 'pillow+numpy'} · 拒识阈值 {INFER_LOW_CONF}")
+_FEAT_BACKEND = 'opencv' if _CV2_AVAILABLE else ('pillow+numpy' if _NP_AVAILABLE else 'pillow-pure(无NumPy降级)')
+print(f"【视觉推理】引擎 {INFER_ENGINE} 就绪 · 特征后端 {_FEAT_BACKEND} · 拒识阈值 {INFER_LOW_CONF}")
 
 # ---------------- week9: 视觉事件触发的【主动询问】(Proactive Prompt) + 冷却 ----------------
 # 任务书要求：当视觉引擎判定“画面不可用”时（遮挡 / 置信度 < 0.4 / 空帧），系统必须【主动询问】
@@ -3491,11 +3491,109 @@ def _rgb_to_hsv(arr):
     return h, s, v
 
 
+def _extract_features_pure_pil(path):
+    """NumPy 缺失时的纯 Pillow 降级实现（VPS 常见：装了 Pillow 但没装 NumPy）。
+
+    用 Pillow 的 C 层直方图 / resize 做统计，只对 96×96 的缩略图做一次 Python 级遍历，
+    单张耗时毫秒级，无需任何第三方数值库。返回与 NumPy 版完全相同的字段字典，
+    保证 /api/infer_image 在缺 NumPy 的 VPS 上依然能给出真实像素特征与可解释分类，
+    而不是直接降级为「特征提取失败」。"""
+    if not _PIL_AVAILABLE:
+        return None
+    try:
+        with _PILImage.open(path) as im:
+            small = im.convert("RGB").resize((INFER_SAMPLE, INFER_SAMPLE), _PIL_RESAMPLE)
+            pixels = list(small.getdata())          # 96*96 个 (r,g,b)
+    except Exception as e:
+        print(f"【视觉推理】图像解码失败（纯 Pillow 通道）: {e}")
+        return None
+    n = float(len(pixels)) or 1.0
+    W = INFER_SAMPLE
+    # ---- 亮度 / 对比度 / 暗亮像素占比（ITU-R BT.601 权重）----
+    grays = [0.299 * r + 0.587 * g + 0.114 * b for (r, g, b) in pixels]
+    gmean = sum(grays) / n
+    gstd = (sum((v - gmean) ** 2 for v in grays) / n) ** 0.5
+    dark_ratio = sum(1 for v in grays if v < DARK_LEVEL) / n
+    bright_ratio = sum(1 for v in grays if v > 200) / n
+    # ---- RGB → HSV（与 cv2 / NumPy 版同公式，H:0-360 S/V:0-1）----
+    sats = [0.0] * len(pixels)
+    vals = [0.0] * len(pixels)
+    hues = [0.0] * len(pixels)
+    for i, (r, g, b) in enumerate(pixels):
+        rf, gf, bf = r / 255.0, g / 255.0, b / 255.0
+        mx, mn = max(rf, gf, bf), min(rf, gf, bf)
+        c = mx - mn
+        vals[i] = mx
+        sats[i] = 0.0 if mx <= 1e-6 else c / mx
+        if c <= 1e-6:
+            h = 0.0
+        elif mx == rf:
+            h = (60.0 * ((gf - bf) / c)) % 360.0
+        elif mx == gf:
+            h = (60.0 * (((bf - rf) / c) + 2.0)) % 360.0
+        else:
+            h = (60.0 * (((rf - gf) / c) + 4.0)) % 360.0
+        hues[i] = h
+    lit = [i for i in range(len(pixels)) if vals[i] > 20.0 / 255.0]
+    sat_mean = (sum(sats[i] for i in lit) / len(lit)) if lit else 0.0
+    # ---- 色度加权色相直方图（12 个 30° bin）----
+    hist = [0.0] * 12
+    idxs = lit if lit else range(len(pixels))
+    for i in idxs:
+        w = sats[i] * vals[i]                       # 色度权重（灰/白≈0）
+        bi = min(11, int(hues[i] // 30.0))
+        hist[bi] += w
+    hsum = sum(hist) or 1.0
+    hist = [x / hsum for x in hist]
+    hue_warm = hist[0] + hist[1] + hist[10] + hist[11]
+    hue_green = hist[2] + hist[3] + hist[4] + hist[5]
+    hue_blue = hist[6] + hist[7] + hist[8] + hist[9]
+    hue_conc = max(hist)
+    # ---- Hasler & Süsstrunk colorfulness ----
+    rg = [r - g for (r, g, b) in pixels]
+    yb = [0.5 * (r + g) - b for (r, g, b) in pixels]
+    def _std(xs):
+        m = sum(xs) / len(xs)
+        return (sum((x - m) ** 2 for x in xs) / len(xs)) ** 0.5
+    colorfulness = ((_std(rg) ** 2 + _std(yb) ** 2) ** 0.5
+                    + 0.3 * ((sum(rg) / n) ** 2 + (sum(yb) / n) ** 2) ** 0.5)
+    # ---- 通道占比 ----
+    pix_sum = float(sum(r + g + b for (r, g, b) in pixels)) or 1.0
+    r_share = sum(p[0] for p in pixels) / pix_sum
+    g_share = sum(p[1] for p in pixels) / pix_sum
+    b_share = sum(p[2] for p in pixels) / pix_sum
+    # ---- 纹理：灰度梯度幅值均值 + 明显边缘占比 ----
+    mags = []
+    for y in range(W):
+        row = y * W
+        for x in range(W):
+            i = row + x
+            gx = grays[i] - grays[row + max(0, x - 1)]
+            gy = grays[i] - grays[max(0, y - 1) * W + x]
+            mags.append((gx * gx + gy * gy) ** 0.5)
+    texture = (sum(mags) / len(mags)) / 255.0
+    edge_ratio = sum(1 for m in mags if m > 12.0) / len(mags)
+    return {
+        "backend": "pillow-pure", "sample": f"{INFER_SAMPLE}x{INFER_SAMPLE}",
+        "gray_mean": round(gmean, 2), "gray_std": round(gstd, 2),
+        "dark_ratio": round(dark_ratio, 4), "bright_ratio": round(bright_ratio, 4),
+        "sat_mean": round(sat_mean, 4), "colorfulness": round(colorfulness, 2),
+        "r_share": round(r_share, 4), "g_share": round(g_share, 4), "b_share": round(b_share, 4),
+        "hue_warm": round(hue_warm, 4), "hue_green": round(hue_green, 4),
+        "hue_blue": round(hue_blue, 4), "hue_conc": round(hue_conc, 4),
+        "texture": round(texture, 5), "edge_ratio": round(edge_ratio, 4),
+        "calibrated": False,
+    }
+
+
 def extract_visual_features(path):
     """对一张真实图片做像素统计特征提取，返回 dict（无法解码返回 None）。
-    特征：平均亮度/对比度/暗亮像素占比/饱和度/彩色度/通道占比/色相分布/纹理梯度。"""
-    if not (_PIL_AVAILABLE and _NP_AVAILABLE):
+    特征：平均亮度/对比度/暗亮像素占比/饱和度/彩色度/通道占比/色相分布/纹理梯度。
+    后端优先 OpenCV → NumPy+Pillow → 纯 Pillow（VPS 缺 NumPy 时仍能识别）。"""
+    if not _PIL_AVAILABLE:
         return None
+    if not _NP_AVAILABLE:                    # VPS 无 NumPy：走纯 Pillow 降级，不再直接 error
+        return _extract_features_pure_pil(path)
     try:
         with _PILImage.open(path) as im:
             small = im.convert("RGB").resize((INFER_SAMPLE, INFER_SAMPLE), _PIL_RESAMPLE)
@@ -4043,8 +4141,15 @@ def infer_photo_entry(entry, force=False, source="api"):
         return {"status": "not_found", "msg": "没有可推理的图片：请先抓拍，或传入 filename / request_id"}
     if entry.get("ai_status") and not force:
         return _ai_public(entry, cached=True)        # 已算过 → 复用（force=true 才重算）
-    path = os.path.join(UPLOAD_FOLDER, entry["name"])
-    if not os.path.exists(path):
+    # 原图可能在新写入目录（/tmp 可写区）或只读历史目录（部署前那批 50 张老照片）——
+    # 与 /photos/<filename> 路由和 PHOTO_DIRS 保持一致，逐目录查找，避免老照片被误判“已清理”。
+    path = None
+    for _d in PHOTO_DIRS:
+        _cand = os.path.join(_d, entry["name"])
+        if os.path.exists(_cand):
+            path = _cand
+            break
+    if path is None:
         ledger_save_ai(entry, ai_status="error", ai_msg="原图已清理，无法推理",
                        ai_engine=INFER_ENGINE, ai_source=source, ai_calibrated=False,
                        ai_ts_ms=int(time.time() * 1000))
@@ -4826,8 +4931,13 @@ def infer_image():
 
     entry = ledger_find_entry(request_id=rid or None, filename=fname or None)
     if entry is None and fname:
-        path = os.path.join(UPLOAD_FOLDER, fname)
-        if os.path.exists(path):                     # 目录里有图但台账缺记录 → 补一条再推理
+        path = None
+        for _d in PHOTO_DIRS:                        # 新目录 + 只读历史目录逐目录查找
+            _cand = os.path.join(_d, fname)
+            if os.path.exists(_cand):
+                path = _cand
+                break
+        if path:                                     # 目录里有图但台账缺记录 → 补一条再推理
             entry = ledger_add(fname, os.path.getsize(path), trigger="gallery", request_id=None)
     if entry is None:
         return jsonify({"status": "not_found",

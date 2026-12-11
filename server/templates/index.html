@@ -13,7 +13,9 @@ if (!location.pathname.endsWith('/')) {
 }
 </script>
 <script src="./static/echarts.min.js"></script>
-<script>if (!window.echarts) { document.write('<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"><\/script>'); }</script>
+<!-- 不再用 document.write 从 CDN 拉 ECharts：jsdelivr 在国内常被墙/超时，会同步阻塞解析，
+     导致页面下方 onclick 全部未绑定（表现为“按钮点不了、输入框打不了字”）。本地 echarts.min.js 已随项目打包；
+     万一加载失败，initChart() 内已有纯 Canvas 折线图兜底，不需要也不应阻塞式请求外网。 -->
 <style>
 :root{
   --bg:#0f172a; --card:#1e293b; --card2:#16203a; --line:rgba(148,163,184,.16);
@@ -23,7 +25,7 @@ if (!location.pathname.endsWith('/')) {
 *{box-sizing:border-box; margin:0; padding:0;}
 body{background:radial-gradient(1200px 600px at 80% -10%, rgba(34,211,238,.08), transparent 60%), var(--bg); color:var(--txt); font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif; min-height:100vh;}
 .mono{font-family:Consolas,"JetBrains Mono",monospace;}
-.topbar{display:flex; align-items:center; gap:14px; padding:14px 26px; border-bottom:1px solid var(--line); background:rgba(15,23,42,.85); backdrop-filter:blur(6px); position:sticky; top:0; z-index:10;}
+.topbar{display:flex; align-items:center; gap:14px; padding:14px 26px; border-bottom:1px solid var(--line); background:rgba(15,23,42,.85); backdrop-filter:blur(6px); position:relative; z-index:10;}
 .brand{font-size:19px; letter-spacing:.5px;}
 .brand b{color:var(--cyan);}
 .brand-sub{color:var(--dim); font-weight:600;}
@@ -97,7 +99,8 @@ input[type=text]:focus, input[type=number]:focus, select:focus{border-color:rgba
 .tag-cleaned{background:rgba(148,163,184,.1); color:var(--dim2); border:1px solid var(--line);}
 .empty-state{text-align:center; color:var(--dim2); padding:40px 0; font-size:14px;}
 .empty-state .icon{font-size:40px; margin-bottom:10px;}
-.toast{display:none; position:fixed; right:26px; bottom:26px; padding:12px 18px; border-radius:10px; font-size:14px; font-weight:600; z-index:99; box-shadow:0 10px 30px rgba(2,6,23,.6);}
+.toast{display:none; position:fixed; right:26px; top:70px; padding:12px 18px; border-radius:10px; font-size:14px; font-weight:600; z-index:99; box-shadow:0 10px 30px rgba(2,6,23,.6); animation:toast-in .2s ease-out; max-width:min(380px,calc(100vw - 40px));}
+@keyframes toast-in{from{opacity:0; transform:translateY(-8px);} to{opacity:1; transform:none;}}
 .toast-ok{background:rgba(16,185,129,.95); color:#04211a;}
 .toast-err{background:rgba(239,68,68,.95); color:#2a0505;}
 @media (max-width:1100px){ .layout{grid-template-columns:1fr;} }
@@ -454,6 +457,81 @@ button.btn:disabled{opacity:.4; cursor:not-allowed; filter:none;}
 .tag-busy{background:rgba(34,211,238,.15); color:var(--cyan); border:1px solid rgba(34,211,238,.4);}
 .cap-preview .cap-tag.pending{background:rgba(11,18,32,.9); color:#cbd5e1; border:1px dashed rgba(148,163,184,.7);
   left:8px; right:auto; filter:grayscale(.5);}
+
+/* ============================================================
+   UI 重构增强（保留原有全部样式，仅追加）
+   1) 平滑滚动 + 锚点定位
+   2) 吸顶导航栏 + 设备状态徽章
+   3) 卡片数据时间三要素 / 实时-历史标签
+   4) 返回顶部悬浮按钮
+   5) 响应式（手机 / 平板 / 桌面）
+   ============================================================ */
+html{scroll-behavior:smooth;}
+[id]{scroll-margin-top:70px;}                 /* 锚点定位时不被吸顶导航栏遮挡（吸顶栏约 52px） */
+body{padding-top:0;}
+/* ---- 吸顶导航栏（在 topbar 之下，独立一层，始终吸顶）---- */
+.sitenav{position:sticky; top:0; z-index:30; display:flex; align-items:center; gap:6px; flex-wrap:wrap;
+  padding:9px 26px; background:rgba(15,23,42,.94); backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--line); box-shadow:0 4px 18px rgba(2,6,23,.35);}
+.sitenav .nav-links{display:flex; gap:6px; flex-wrap:wrap; align-items:center;}
+.sitenav a.navlink{font-size:13px; font-weight:600; color:var(--dim); text-decoration:none;
+  padding:7px 13px; border-radius:9px; border:1px solid transparent; transition:all .15s; white-space:nowrap;}
+.sitenav a.navlink:hover{color:var(--txt); background:rgba(148,163,184,.1);}
+.sitenav a.navlink.active{color:var(--cyan); background:rgba(34,211,238,.12); border-color:rgba(34,211,238,.35);}
+/* 设备状态徽章（在线绿 / 离线红 / 等待黄）*/
+.dev-badge{display:inline-flex; align-items:center; gap:6px; margin-left:auto; font-size:12px; font-weight:800;
+  padding:6px 13px; border-radius:999px; white-space:nowrap; border:1px solid var(--line); background:var(--card2);}
+.dev-badge .dot{width:8px; height:8px; border-radius:50%; flex:none;}
+.dev-badge.online{color:var(--green); border-color:rgba(52,211,153,.45); background:rgba(52,211,153,.12);}
+.dev-badge.online .dot{background:var(--green); box-shadow:0 0 8px var(--green);}
+.dev-badge.offline{color:var(--red); border-color:rgba(248,113,113,.45); background:rgba(248,113,113,.12);}
+.dev-badge.offline .dot{background:var(--red); box-shadow:0 0 8px var(--red);}
+.dev-badge.waiting{color:var(--yellow); border-color:rgba(251,191,36,.45); background:rgba(251,191,36,.12);}
+.dev-badge.waiting .dot{background:var(--yellow); box-shadow:0 0 8px var(--yellow); animation:pulse 1.2s infinite;}
+@keyframes pulse{0%,100%{opacity:1;}50%{opacity:.35;}}
+/* ---- 返回顶部悬浮按钮 ---- */
+.backtop{position:fixed; right:24px; bottom:88px; z-index:40; width:46px; height:46px; border-radius:50%;
+  border:1px solid rgba(34,211,238,.4); background:rgba(15,23,42,.9); color:var(--cyan);
+  font-size:20px; cursor:pointer; display:none; align-items:center; justify-content:center;
+  box-shadow:0 8px 22px rgba(2,6,23,.55); transition:transform .15s, background .15s;}
+.backtop:hover{transform:translateY(-3px); background:rgba(34,211,238,.18);}
+/* ---- 时间三要素块（采集 / 接收 / 延迟）---- */
+.timebar{display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:9px; padding:8px 11px;
+  background:rgba(11,18,32,.55); border:1px solid var(--line); border-radius:9px; font-size:11px; color:var(--dim);}
+.timebar .tb-item{display:inline-flex; gap:4px; align-items:center;}
+.timebar .tb-item b{color:var(--txt); font-weight:600; font-family:Consolas,monospace;}
+.timebar .tb-item.lat b{color:var(--cyan);}
+/* 实时 / 历史 标签 */
+.fresh-tag{font-size:11px; font-weight:800; padding:2px 8px; border-radius:6px; white-space:nowrap;}
+.fresh-tag.live{color:var(--green); background:rgba(52,211,153,.14); border:1px solid rgba(52,211,153,.4);}
+.fresh-tag.history{color:var(--dim); background:rgba(148,163,184,.1); border:1px solid var(--line);}
+/* 空数据提示 */
+.no-data{display:flex; align-items:center; justify-content:center; height:100%; min-height:200px;
+  color:var(--dim2); font-size:14px; gap:8px;}
+/* IMU 折线图容器（含加速度+角速度两个图）*/
+.chart-dual{display:grid; grid-template-columns:1fr; gap:0;}
+.chart-box{height:220px; width:100%;}
+/* ---- 响应式 ---- */
+@media (max-width:900px){
+  .topbar{flex-wrap:wrap; gap:8px; padding:11px 14px;}
+  .top-right{margin-left:0; width:100%; justify-content:space-between;}
+  .sitenav{padding:8px 12px; gap:6px;}
+  .dev-badge{margin-left:0;}
+  .layout{padding:12px; gap:12px;}
+  .dash{grid-template-columns:1fr 1fr;}
+  .dash.four{grid-template-columns:1fr 1fr;}
+  .form-row label{min-width:100%;}
+  .backtop{right:16px; bottom:20px;}
+}
+@media (max-width:560px){
+  .brand{font-size:16px;}
+  .sitenav a.navlink{font-size:12px; padding:6px 9px;}
+  .dash,.dash.four{grid-template-columns:1fr;}
+  .gallery{grid-template-columns:1fr;}
+  .timebar{flex-direction:column; gap:4px;}
+  .card{padding:13px 14px;}
+  #imu_chart{height:220px;}
+}
 </style>
 </head>
 <body>
@@ -468,9 +546,22 @@ button.btn:disabled{opacity:.4; cursor:not-allowed; filter:none;}
     <span class="clock" id="clock">--:--:--</span>
   </div>
 </header>
+<!-- UI 重构：吸顶导航栏（锚点平滑定位 + 右侧设备状态徽章）-->
+<nav class="sitenav" id="sitenav">
+  <div class="nav-links">
+    <a class="navlink" href="#sec-realtime" data-sec="sec-realtime">📈 实时数据</a>
+    <a class="navlink" href="#sec-task" data-sec="sec-task">🎯 任务下发</a>
+    <a class="navlink" href="#sec-history" data-sec="sec-history">🖼 历史记录</a>
+    <a class="navlink" href="#sec-device" data-sec="sec-device">📶 设备状态</a>
+    <a class="navlink" href="#sec-about" data-sec="sec-about">ℹ️ 关于本组</a>
+  </div>
+  <span class="dev-badge waiting" id="dev_badge" title="开发板在线状态（以板端心跳为准）">
+    <span class="dot"></span><span id="dev_badge_txt">等待中</span>
+  </span>
+</nav>
 <main class="layout">
   <section class="col">
-    <div class="card">
+    <div class="card" id="sec-task">
       <div class="card-h"><span class="card-t">📷 相机远程抓拍控制台</span>
         <span class="pill pill-dim mono" id="capture_rid_pill" title="本次采集的 request_id">--</span>
         <span class="pill pill-dim" id="capture_lock_pill" style="display:none">🔒 已锁定</span>
@@ -543,7 +634,7 @@ button.btn:disabled{opacity:.4; cursor:not-allowed; filter:none;}
     </div>
   </section>
   <section class="col">
-    <div class="card">
+    <div class="card" id="sec-realtime">
       <div class="card-h"><span class="card-t">📈 IMU 实时波形 (Acc X/Y/Z)</span>
         <span class="legend"><span><i style="background:#22d3ee"></i>Acc X</span><span><i style="background:#a78bfa"></i>Acc Y</span><span><i style="background:#34d399"></i>Acc Z</span></span>
         <span class="pill pill-live" id="imu_src" style="margin-left:auto">● LIVE 1Hz</span></div>
@@ -555,7 +646,7 @@ button.btn:disabled{opacity:.4; cursor:not-allowed; filter:none;}
       <div class="hint mono" id="imu_fresh_line" title="IMU 观测状态与三种时间戳（采集/接收/展示）">IMU 观测状态：--</div>
       <div class="obs-net-warn" id="imu_net_nodata" style="display:none">⚠️ 网络连通，但传感器无新数据</div>
     </div>
-    <div class="card">
+    <div class="card" id="sec-device">
       <div class="card-h"><span class="card-t">📶 设备状态</span></div>
       <div class="dash four">
         <div class="dash-item"><div class="dash-k">开发板 IP</div><div class="dash-v mono" id="dev_ip">--</div></div>
@@ -578,7 +669,7 @@ button.btn:disabled{opacity:.4; cursor:not-allowed; filter:none;}
       </div>
     </div>
   </section>
-  <section class="card gallery-card">
+  <section class="card gallery-card" id="sec-history">
     <div class="card-h"><span class="card-t">🖼 照片画廊与完整性校验 (Photo Gallery)</span>
       <span class="pill pill-dim" id="photo_count">0 张</span>
       <label class="retention">云端保留时长
@@ -634,7 +725,8 @@ button.btn:disabled{opacity:.4; cursor:not-allowed; filter:none;}
   </section>
   <!-- week11: 系统上下文与证据（三层：① 原始证据 → ② 系统推理 → ③ 交互追问），每 2s 轮询 /api/context -->
   <section class="card gallery-card" id="ctx_card">
-    <div class="card-h"><span class="card-t">🧩 系统上下文与证据</span>
+    <span id="sec-about"></span>
+    <div class="card-h"><span class="card-t">🧩 系统上下文与证据 · 关于本组</span>
       <span class="pill pill-info" id="ctx_rule_pill" title="后端规则表版本（来自 /api/context.rule_version）">规则表 --</span>
       <span class="pill pill-dim mono" id="ctx_topic_pill" title="本面板绑定哪一次采集：默认最近一次；后端支持 ?request_id= / ?filename= 精确指定">绑定 --</span>
       <span class="pill pill-dim mono" id="ctx_poll_pill" style="margin-left:auto">轮询 2s · 等待首次快照</span>
@@ -813,11 +905,13 @@ button.btn:disabled{opacity:.4; cursor:not-allowed; filter:none;}
   </div>
 </div>
 <div id="toast" class="toast"></div>
+<button class="backtop" id="backtop" title="返回顶部" aria-label="返回顶部" onclick="window.scrollTo({top:0,behavior:'smooth'})">↑</button>
 <script>
 const $ = id => document.getElementById(id);
 const VALID_PHOTO_RE = /^photo_\d+\.jpg$/;
 let lastStatus = '', chart = null, fbCanvas = null;
 let prevTimerRunning = false;
+let _capToastRid = null;   // UI 重构：采集结果 Toast 每条 rid 只弹一次（成功 / 超时）
 const useEcharts = typeof echarts !== 'undefined';
 
 function pad(n){ return n < 10 ? '0' + n : '' + n; }
@@ -939,6 +1033,26 @@ function renderCaptureState(){
     }
   }
   renderCaptureMeta();
+  // UI 重构：采集结果 Toast（成功 / 超时失败）——每条 request_id 只弹一次
+  if (CAP_TERMINAL[st] && _capRid && _capToastRid !== _capRid){
+    _capToastRid = _capRid;
+    if (st === 'COMPLETED') showToast('ok', '✅ 抓拍成功并已入库 · ' + _capRid);
+    else showToast('err', '⏱ 采集' + (st === 'TIMEOUT' ? '超时' : '失败') + ' · ' + _capRid);
+  }
+  // UI 重构：采集中把按钮文字改为“正在采集…”并禁用（防重复点击）；锁定态由锁逻辑独占，不覆盖
+  const cbtn = $('capture_btn');
+  if (cbtn && _capLockRemaining <= 0){
+    const busy = !CAP_TERMINAL[st] && st !== 'IDLE' && !cbtn.classList.contains('locked');
+    if (busy){
+      if (!cbtn.dataset.busy){ cbtn.dataset.busy = '1'; }
+      cbtn.disabled = true;
+      cbtn.innerHTML = '⏳ 正在采集…';
+    } else if (cbtn.dataset.busy){
+      delete cbtn.dataset.busy;
+      cbtn.disabled = false;
+      cbtn.innerHTML = '📷 立即抓拍 <small>(One-Shot)</small>';
+    }
+  }
 }
 
 function clearCaptureWatchdog(){ if (_capWatchdog){ clearTimeout(_capWatchdog); _capWatchdog = null; } }
@@ -1844,6 +1958,8 @@ function updateStatus(st){
   const op=$('online_pill');
   if (devOffline){ op.innerText='● 离线（无心跳）'; op.className='pill pill-err'; }
   else { op.innerText='● 在线 (LAN)'; op.className='pill pill-live'; }
+  // UI 重构：吸顶栏设备状态徽章（在线绿 / 离线红 / 采集中或刚启动等待中黄）
+  updateDevBadge(devOffline, st.status);
   // week14: 远端投递通道（断网 / 待发送条数）—— 与“设备在线”胶囊分开显示，绝不混为一谈
   if (st.network) netPill(st.network);
   setImuOffline(devOffline);        // 离线 → 立即冻结 IMU 波形并停止刷新模拟数据
@@ -3762,8 +3878,52 @@ function encodeWav(samples, sampleRate){
   return buf;
 }
 
+// ============ UI 重构：吸顶导航 / 设备徽章 / 返回顶部 / 遮罩点击外部关闭 ============
+function updateDevBadge(devOffline, status){
+  const b = $('dev_badge'), t = $('dev_badge_txt');
+  if (!b || !t) return;
+  let cls = 'dev-badge ', txt = '在线';
+  if (devOffline){ cls += 'offline'; txt = '离线'; }
+  else if (status === 'PENDING' || status === 'ACCEPTED' || status === 'COLLECTING'){ cls += 'waiting'; txt = '采集中'; }
+  else if (!status){ cls += 'waiting'; txt = '等待中'; }
+  else { cls += 'online'; txt = '在线'; }
+  b.className = cls; t.innerText = txt;
+}
+function initNavUX(){
+  // 1) 导航链接高亮：点击后标记 active；滚动时用 IntersectionObserver 同步当前区块
+  const links = Array.prototype.slice.call(document.querySelectorAll('.sitenav a.navlink'));
+  links.forEach(a => a.addEventListener('click', function(){
+    links.forEach(x => x.classList.remove('active'));
+    a.classList.add('active');
+  }));
+  const secIds = links.map(a => a.getAttribute('data-sec')).filter(Boolean);
+  const byId = {};
+  secIds.forEach(id => { byId[id] = document.getElementById(id); });
+  if ('IntersectionObserver' in window){
+    const io = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (!en.isIntersecting) return;
+        links.forEach(a => a.classList.toggle('active', a.getAttribute('data-sec') === en.target.id));
+      });
+    }, {rootMargin:'-70px 0px -65% 0px', threshold:0});
+    secIds.forEach(id => { if (byId[id]) io.observe(byId[id]); });
+  }
+  // 2) 返回顶部按钮：滚动超过 320px 显示
+  const bt = $('backtop');
+  const onScroll = function(){ if (bt) bt.style.display = (window.scrollY > 320) ? 'flex' : 'none'; };
+  window.addEventListener('scroll', onScroll, {passive:true}); onScroll();
+  // 3) 遮罩层点击外部空白关闭 —— 修复“点不了 / 打不了字”：弹窗铺满全屏时点空白处即可关掉
+  [['prompt_mask','hideProactivePrompt'], ['obs_mask','closeObsPanel']].forEach(function(pair){
+    const mask = $(pair[0]);
+    if (!mask) return;
+    mask.addEventListener('click', function(e){ if (e.target === mask){ try { window[pair[1]](); } catch(_){} } });
+  });
+  // 4) Esc 也能关闭主动询问弹窗（原来只有 obs 面板支持 Esc）
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape'){ try { hideProactivePrompt(); } catch(_){} } });
+}
 // ============ DOMContentLoaded: 所有顶层初始化调用集中在此，避免 DOM 未就绪导致 JS 崩溃 ============
 document.addEventListener('DOMContentLoaded', function(){
+  initNavUX();                                    // UI 重构：吸顶导航高亮 / 返回顶部 / 遮罩外部关闭
   initChart();                                    // week7: ECharts / Canvas fallback 初始化
   updateImu();                                    // week7: 首帧 IMU 数据取一次
   refresh();                                      // week7: 首帧 status + photos 取一次
