@@ -91,7 +91,9 @@ imu_web_demo/
 │   ├── week4_ai_ble.md        # 第4周 AI/BLE 调试记录
 │   ├── week16_user_test.md    # 第16周 用户测试报告
 │   ├── week17_migration_plan.md # 第17周 迁移方案
-│   └── week18_final_checklist.md # 第18周 最终验收清单
+│   ├── week18_final_checklist.md # 第18周 最终验收清单
+│   ├── final_acceptance_report.md # ★ 最终总结：每周验证指南 + 截图证据归档
+│   └── evidence/               # 验收截图放这里
 ├── CMakeLists.txt
 ├── sdkconfig.defaults
 └── README.md
@@ -101,5 +103,7 @@ imu_web_demo/
 每周遵循统一原则：**板端 / VPS 原始记录 / Web 显示三处一致可追溯** + **失败状态如实呈现** + **保留 request_id 证据**。
 重点可演示周次：第1周（实时 IMU）、第2周（远程抓拍回执）、第7周（按需取图）、第14周（断网补传）、第16周（指标对照）。
 第5/6/13周涉及语音与端侧 AI 推理，VPS 无法线装依赖，按任务卡「备用路径」如实标注为待补验。
+
+**★ 最终验收总结**：`docs/final_acceptance_report.md` —— 18 周逐周写明「验证什么 / 怎么一步步做 / 截哪些图 / 图贴哪里」，并附汇总表与环境限制说明。验证时的截图统一放 `docs/evidence/`。
 
 > 完整迭代过程见 Git 提交记录与各周里程碑 Tag：`git log --oneline` 或 `git checkout weekX-complete`。
