@@ -86,7 +86,12 @@ imu_web_demo/
 ├── requirements.txt           # 依赖清单
 ├── cleanup_temp.ps1           # 临时文件清理
 ├── deploy.json                # 平台部署配置
-├── docs/                      # 项目文档与测试证据
+├── docs/                      # 项目文档与各周任务证据（统一归档）
+│   ├── week3_offline_test.md  # 第3周 离线测试
+│   ├── week4_ai_ble.md        # 第4周 AI/BLE 调试记录
+│   ├── week16_user_test.md    # 第16周 用户测试报告
+│   ├── week17_migration_plan.md # 第17周 迁移方案
+│   └── week18_final_checklist.md # 第18周 最终验收清单
 ├── CMakeLists.txt
 ├── sdkconfig.defaults
 └── README.md
