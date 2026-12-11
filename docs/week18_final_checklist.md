@@ -206,7 +206,7 @@ python test_run.py
   - `threading.Lock` + `try/except` + `flush()` —— **线程安全 + 崩溃容忍**
   - `print()` fallback —— **即使磁盘满也能看到日志**
 
-→ **口述**："如果要把它迁移到另一个项目，只需要改 `LOG_FILE` 路径这一行。操作名可以自由定义。`week17_migration_plan.md` 文档里有完整的迁移检查清单。"
+→ **口述**："如果要把它迁移到另一个项目，只需要改 `LOG_FILE` 路径这一行。操作名可以自由定义。`docs/week17_migration_plan.md` 文档里有完整的迁移检查清单。"
 
 ---
 
@@ -257,9 +257,12 @@ imu_web_demo/
 │   ├── op_log.py           # 零依赖日志记录器
 │   ├── test_run.py         # 独立运行演示
 │   └── operation.log       # 运行后生成
-├── week16_user_test.md     # Week16 用户测试报告
-├── week17_migration_plan.md # Week17 迁移方案文档
-└── week18_final_checklist.md # 本文档
+├── docs/                    # 项目文档与测试证据（各周任务文档统一放这里）
+│   ├── week3_offline_test.md    # Week3 离线测试
+│   ├── week4_ai_ble.md          # Week4 AI/BLE 调试记录
+│   ├── week16_user_test.md      # Week16 用户测试报告
+│   ├── week17_migration_plan.md # Week17 迁移方案文档
+│   └── week18_final_checklist.md # 本文档
 ```
 
 ---
