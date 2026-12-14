@@ -511,6 +511,19 @@ body{padding-top:0;}
 /* IMU 折线图容器（含加速度+角速度两个图）*/
 .chart-dual{display:grid; grid-template-columns:1fr; gap:0;}
 .chart-box{height:220px; width:100%;}
+/* ---- 分类视图切换：点导航只显示该分类，不再把所有卡片堆在一页 ---- */
+[data-view-item]{}
+body[data-view="sec-realtime"] [data-view-item]:not([data-view~="sec-realtime"]),
+body[data-view="sec-task"]     [data-view-item]:not([data-view~="sec-task"]),
+body[data-view="sec-history"]  [data-view-item]:not([data-view~="sec-history"]),
+body[data-view="sec-device"]   [data-view-item]:not([data-view~="sec-device"]),
+body[data-view="sec-about"]    [data-view-item]:not([data-view~="sec-about"]){display:none!important;}
+/* 单列视图铺满宽度，避免隐藏一列后留下 380px 空档 */
+body[data-view]:not([data-view="sec-task"]) .layout{grid-template-columns:1fr;}
+/* 任务视图：AI 助手归到右列，与抓拍控制台并排（gallery-card 默认通栏会掉到第二行留空白）*/
+body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
+@media (max-width:1100px){ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:1;} }
+.sitenav a.navlink.active::after{content:''; display:block; height:2px; margin-top:4px; border-radius:2px; background:var(--cyan);}
 /* ---- 响应式 ---- */
 @media (max-width:900px){
   .topbar{flex-wrap:wrap; gap:8px; padding:11px 14px;}
@@ -560,7 +573,7 @@ body{padding-top:0;}
   </span>
 </nav>
 <main class="layout">
-  <section class="col">
+  <section class="col" data-view-item data-view="sec-task">
     <div class="card" id="sec-task">
       <div class="card-h"><span class="card-t">📷 相机远程抓拍控制台</span>
         <span class="pill pill-dim mono" id="capture_rid_pill" title="本次采集的 request_id">--</span>
@@ -633,8 +646,8 @@ body{padding-top:0;}
       <div class="hint">云端后台调度：启用后由服务器按周期自动下发抓拍任务；板端忙碌的轮次自动跳过；达到批次上限后自动停止。</div>
     </div>
   </section>
-  <section class="col">
-    <div class="card" id="sec-realtime">
+  <section class="col" data-view-item data-view="sec-realtime sec-device">
+    <div class="card" id="sec-realtime" data-view-item data-view="sec-realtime">
       <div class="card-h"><span class="card-t">📈 IMU 实时波形 (Acc X/Y/Z)</span>
         <span class="legend"><span><i style="background:#22d3ee"></i>Acc X</span><span><i style="background:#a78bfa"></i>Acc Y</span><span><i style="background:#34d399"></i>Acc Z</span></span>
         <span class="pill pill-live" id="imu_src" style="margin-left:auto">● LIVE 1Hz</span></div>
@@ -646,7 +659,7 @@ body{padding-top:0;}
       <div class="hint mono" id="imu_fresh_line" title="IMU 观测状态与三种时间戳（采集/接收/展示）">IMU 观测状态：--</div>
       <div class="obs-net-warn" id="imu_net_nodata" style="display:none">⚠️ 网络连通，但传感器无新数据</div>
     </div>
-    <div class="card" id="sec-device">
+    <div class="card" id="sec-device" data-view-item data-view="sec-device">
       <div class="card-h"><span class="card-t">📶 设备状态</span></div>
       <div class="dash four">
         <div class="dash-item"><div class="dash-k">开发板 IP</div><div class="dash-v mono" id="dev_ip">--</div></div>
@@ -669,7 +682,7 @@ body{padding-top:0;}
       </div>
     </div>
   </section>
-  <section class="card gallery-card" id="sec-history">
+  <section class="card gallery-card" id="sec-history" data-view-item data-view="sec-history">
     <div class="card-h"><span class="card-t">🖼 照片画廊与完整性校验 (Photo Gallery)</span>
       <span class="pill pill-dim" id="photo_count">0 张</span>
       <label class="retention">云端保留时长
@@ -684,7 +697,7 @@ body{padding-top:0;}
     <div id="gallery" class="gallery"></div>
     <div id="empty_state" class="empty-state" style="display:none"><div class="icon">📦</div><div>暂无照片</div></div>
   </section>
-<section class="card gallery-card">
+<section class="card gallery-card" data-view-item data-view="sec-task">
     <div class="card-h"><span class="card-t">🤖 AI 助手 · 自然语言控制</span>
       <span class="pill pill-info" id="chat_tool_pill" style="display:none"></span>
     </div>
@@ -724,7 +737,7 @@ body{padding-top:0;}
     </div>
   </section>
   <!-- week11: 系统上下文与证据（三层：① 原始证据 → ② 系统推理 → ③ 交互追问），每 2s 轮询 /api/context -->
-  <section class="card gallery-card" id="ctx_card">
+  <section class="card gallery-card" id="ctx_card" data-view-item data-view="sec-about">
     <span id="sec-about"></span>
     <div class="card-h"><span class="card-t">🧩 系统上下文与证据 · 关于本组</span>
       <span class="pill pill-info" id="ctx_rule_pill" title="后端规则表版本（来自 /api/context.rule_version）">规则表 --</span>
@@ -760,7 +773,7 @@ body{padding-top:0;}
     </div>
   </section>
   <!-- week12: 用户交互提醒偏好（交互提醒偏好卡片：三选项 + 保存 / 恢复默认 + 版本与决策日志） -->
-  <section class="card gallery-card" id="pref_card">
+  <section class="card gallery-card" id="pref_card" data-view-item data-view="sec-about">
     <div class="card-h"><span class="card-t">🎛 交互提醒偏好（用户偏好设置）</span>
       <span class="pill pill-info" id="pref_ver_pill" title="当前生效的偏好配置版本（/api/preferences.config_version）">配置 --</span>
       <span class="pill pill-dim" id="pref_state_pill" title="这份偏好会怎么改变“打扰”行为">状态 --</span>
@@ -817,7 +830,7 @@ body{padding-top:0;}
     </div>
   </section>
 <!-- week14: 断网感知 · 本地缓存队列 · 恢复后补传（本地已保存 ⇄ 远端待接收） -->
-  <section class="card gallery-card" id="net_card">
+  <section class="card gallery-card" id="net_card" data-view-item data-view="sec-device">
     <div class="card-h"><span class="card-t">🔌 网络与补传（本地已保存 · 远端待接收）</span>
       <span class="pill pill-live" id="net_state_pill" title="远端投递通道状态（/api/network/status.mode）">状态 --</span>
       <span class="pill pill-dim" id="net_pending_pill" title="本地队列里“待远端接收”的条数：断网期间收集，恢复后按原始采集时间依次补传">待发送 -- 条</span>
@@ -3889,41 +3902,57 @@ function updateDevBadge(devOffline, status){
   else { cls += 'online'; txt = '在线'; }
   b.className = cls; t.innerText = txt;
 }
-function initNavUX(){
-  // 1) 导航链接高亮：点击后标记 active；滚动时用 IntersectionObserver 同步当前区块
-  const links = Array.prototype.slice.call(document.querySelectorAll('.sitenav a.navlink'));
-  links.forEach(a => a.addEventListener('click', function(){
-    links.forEach(x => x.classList.remove('active'));
-    a.classList.add('active');
-  }));
-  const secIds = links.map(a => a.getAttribute('data-sec')).filter(Boolean);
-  const byId = {};
-  secIds.forEach(id => { byId[id] = document.getElementById(id); });
-  if ('IntersectionObserver' in window){
-    const io = new IntersectionObserver(function(entries){
-      entries.forEach(function(en){
-        if (!en.isIntersecting) return;
-        links.forEach(a => a.classList.toggle('active', a.getAttribute('data-sec') === en.target.id));
-      });
-    }, {rootMargin:'-70px 0px -65% 0px', threshold:0});
-    secIds.forEach(id => { if (byId[id]) io.observe(byId[id]); });
+// 分类视图：点击导航后只显示对应分类（不再把所有卡片堆在一页）
+const VIEW_IDS = ['sec-realtime','sec-task','sec-history','sec-device','sec-about'];
+function switchView(view, updateHash){
+  if (VIEW_IDS.indexOf(view) < 0) view = 'sec-realtime';
+  document.body.setAttribute('data-view', view);
+  const links = document.querySelectorAll('.sitenav a.navlink');
+  Array.prototype.forEach.call(links, function(a){
+    const on = (a.getAttribute('data-sec') === view);
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current');
+  });
+  // 用 hash 记录当前分类：可直接分享 / 刷新保持；replaceState 不污染浏览器返回键
+  if (updateHash && location.hash !== '#' + view){
+    try { history.replaceState(null, '', '#' + view); } catch(_){ location.hash = view; }
   }
-  // 2) 返回顶部按钮：滚动超过 320px 显示
+  // 图表在刚切回可见容器时尺寸会变，触发一次重绘（ECharts / Canvas 兜底都走 resize 监听）
+  try { window.dispatchEvent(new Event('resize')); } catch(_){}
+  try { if (chart) chart.resize(); } catch(_){}
+  window.scrollTo({top:0, behavior:'auto'});
+}
+function initNavUX(){
+  // 1) 导航点击 → 切换视图（阻止默认锚点滚动）
+  const links = Array.prototype.slice.call(document.querySelectorAll('.sitenav a.navlink'));
+  links.forEach(function(a){
+    a.addEventListener('click', function(e){
+      e.preventDefault();
+      switchView(a.getAttribute('data-sec'), true);
+    });
+  });
+  // 2) 支持带 hash 直接打开、以及浏览器前进/后退
+  window.addEventListener('hashchange', function(){
+    const v = location.hash.replace('#','');
+    if (VIEW_IDS.indexOf(v) >= 0) switchView(v, false);
+  });
+  switchView(location.hash.replace('#',''), false);
+  // 3) 返回顶部按钮：滚动超过 320px 显示
   const bt = $('backtop');
   const onScroll = function(){ if (bt) bt.style.display = (window.scrollY > 320) ? 'flex' : 'none'; };
   window.addEventListener('scroll', onScroll, {passive:true}); onScroll();
-  // 3) 遮罩层点击外部空白关闭 —— 修复“点不了 / 打不了字”：弹窗铺满全屏时点空白处即可关掉
+  // 4) 遮罩层点击外部空白关闭 —— 修复“点不了 / 打不了字”：弹窗铺满全屏时点空白处即可关掉
   [['prompt_mask','hideProactivePrompt'], ['obs_mask','closeObsPanel']].forEach(function(pair){
     const mask = $(pair[0]);
     if (!mask) return;
     mask.addEventListener('click', function(e){ if (e.target === mask){ try { window[pair[1]](); } catch(_){} } });
   });
-  // 4) Esc 也能关闭主动询问弹窗（原来只有 obs 面板支持 Esc）
+  // 5) Esc 也能关闭主动询问弹窗（原来只有 obs 面板支持 Esc）
   document.addEventListener('keydown', function(e){ if (e.key === 'Escape'){ try { hideProactivePrompt(); } catch(_){} } });
 }
 // ============ DOMContentLoaded: 所有顶层初始化调用集中在此，避免 DOM 未就绪导致 JS 崩溃 ============
 document.addEventListener('DOMContentLoaded', function(){
-  initNavUX();                                    // UI 重构：吸顶导航高亮 / 返回顶部 / 遮罩外部关闭
+  initNavUX();                                    // UI 重构：分类视图切换 / 返回顶部 / 遮罩外部关闭
   initChart();                                    // week7: ECharts / Canvas fallback 初始化
   updateImu();                                    // week7: 首帧 IMU 数据取一次
   refresh();                                      // week7: 首帧 status + photos 取一次
