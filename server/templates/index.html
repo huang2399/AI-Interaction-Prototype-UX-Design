@@ -511,19 +511,21 @@ body{padding-top:0;}
 /* IMU 折线图容器（含加速度+角速度两个图）*/
 .chart-dual{display:grid; grid-template-columns:1fr; gap:0;}
 .chart-box{height:220px; width:100%;}
-/* ---- 分类视图切换：点导航只显示该分类，不再把所有卡片堆在一页 ---- */
+/* ---- 分类视图切换：按 18 周任务卡的功能主线分组，点导航只显示该视图 ---- */
 [data-view-item]{}
 body[data-view="sec-realtime"] [data-view-item]:not([data-view~="sec-realtime"]),
 body[data-view="sec-task"]     [data-view-item]:not([data-view~="sec-task"]),
-body[data-view="sec-history"]  [data-view-item]:not([data-view~="sec-history"]),
-body[data-view="sec-device"]   [data-view-item]:not([data-view~="sec-device"]),
-body[data-view="sec-about"]    [data-view-item]:not([data-view~="sec-about"]){display:none!important;}
+body[data-view="sec-smart"]    [data-view-item]:not([data-view~="sec-smart"]),
+body[data-view="sec-context"]  [data-view-item]:not([data-view~="sec-context"]),
+body[data-view="sec-network"]  [data-view-item]:not([data-view~="sec-network"]),
+body[data-view="sec-verify"]   [data-view-item]:not([data-view~="sec-verify"]){display:none!important;}
 /* 单列视图铺满宽度，避免隐藏一列后留下 380px 空档 */
 body[data-view]:not([data-view="sec-task"]) .layout{grid-template-columns:1fr;}
-/* 任务视图：AI 助手归到右列，与抓拍控制台并排（gallery-card 默认通栏会掉到第二行留空白）*/
+/* 任务下发视图：照片画廊归到右列，与抓拍控制台并排 —— 抓完照立刻看到结果（W2/W7/W18 闭环）*/
 body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
 @media (max-width:1100px){ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:1;} }
 .sitenav a.navlink.active::after{content:''; display:block; height:2px; margin-top:4px; border-radius:2px; background:var(--cyan);}
+.sitenav a.navlink small{font-size:10px; font-weight:500; opacity:.7; margin-left:3px;}
 /* ---- 响应式 ---- */
 @media (max-width:900px){
   .topbar{flex-wrap:wrap; gap:8px; padding:11px 14px;}
@@ -545,6 +547,40 @@ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
   .card{padding:13px 14px;}
   #imu_chart{height:220px;}
 }
+/* ---- 每周验证清单（按 18 张任务卡，可勾选 + 进度保存）---- */
+.vf-progress{display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 14px; margin-bottom:14px;
+  background:rgba(34,211,238,.07); border:1px solid rgba(34,211,238,.25); border-radius:10px;}
+.vf-progress b{font-size:14px; color:var(--cyan); font-variant-numeric:tabular-nums;}
+.vf-bar{flex:1; min-width:160px; height:8px; border-radius:99px; background:rgba(148,163,184,.15); overflow:hidden;}
+.vf-bar>i{display:block; height:100%; width:0; border-radius:99px; background:var(--cyan); transition:width .3s;}
+.vf-week{border:1px solid var(--line); border-radius:11px; margin-bottom:10px; overflow:hidden; background:var(--card2);}
+.vf-week.done{border-color:rgba(52,211,153,.4);}
+.vf-head{display:flex; align-items:center; gap:11px; padding:12px 15px; cursor:pointer; user-select:none;}
+.vf-head:hover{background:rgba(148,163,184,.06);}
+.vf-num{flex:none; width:34px; height:34px; border-radius:9px; display:flex; align-items:center; justify-content:center;
+  font-size:13px; font-weight:800; background:rgba(148,163,184,.12); color:var(--dim);}
+.vf-week.done .vf-num{background:rgba(52,211,153,.18); color:var(--green);}
+.vf-title{flex:1; font-size:14px; font-weight:600; color:var(--txt);}
+.vf-title small{display:block; font-size:11px; font-weight:400; color:var(--dim); margin-top:2px;}
+.vf-cnt{font-size:11px; color:var(--dim); font-family:Consolas,monospace; white-space:nowrap;}
+.vf-caret{color:var(--dim); font-size:12px; transition:transform .2s;}
+.vf-week.open .vf-caret{transform:rotate(90deg);}
+.vf-body{display:none; padding:4px 16px 15px 60px; border-top:1px solid var(--line);}
+.vf-week.open .vf-body{display:block;}
+.vf-goal{font-size:12px; color:var(--cyan); margin:11px 0; line-height:1.6;}
+.vf-step{display:flex; align-items:flex-start; gap:9px; padding:7px 0; border-bottom:1px dashed rgba(148,163,184,.12); font-size:12.5px; line-height:1.6; color:var(--txt);}
+.vf-step:last-child{border-bottom:none;}
+.vf-step input{margin-top:3px; accent-color:var(--cyan); cursor:pointer; flex:none; width:15px; height:15px;}
+.vf-step.done span{color:var(--dim); text-decoration:line-through;}
+.vf-step .vf-tag{display:inline-block; font-size:10px; font-family:Consolas,monospace; color:var(--dim);
+  background:rgba(148,163,184,.12); border-radius:5px; padding:1px 6px; margin-right:6px;}
+.vf-note{font-size:11.5px; color:var(--dim); line-height:1.6; margin-top:9px; padding:9px 11px;
+  background:rgba(251,191,36,.08); border-left:2px solid var(--yellow); border-radius:0 7px 7px 0;}
+.vf-tools{display:flex; gap:8px; margin-top:12px; flex-wrap:wrap;}
+.vf-reset{font-size:11px; padding:5px 11px; border-radius:7px; border:1px solid var(--line); background:transparent;
+  color:var(--dim); cursor:pointer;}
+.vf-reset:hover{color:var(--red); border-color:var(--red);}
+@media (max-width:900px){ .vf-body{padding-left:16px;} }
 </style>
 </head>
 <body>
@@ -562,11 +598,12 @@ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
 <!-- UI 重构：吸顶导航栏（锚点平滑定位 + 右侧设备状态徽章）-->
 <nav class="sitenav" id="sitenav">
   <div class="nav-links">
-    <a class="navlink" href="#sec-realtime" data-sec="sec-realtime">📈 实时数据</a>
-    <a class="navlink" href="#sec-task" data-sec="sec-task">🎯 任务下发</a>
-    <a class="navlink" href="#sec-history" data-sec="sec-history">🖼 历史记录</a>
-    <a class="navlink" href="#sec-device" data-sec="sec-device">📶 设备状态</a>
-    <a class="navlink" href="#sec-about" data-sec="sec-about">ℹ️ 关于本组</a>
+    <a class="navlink" href="#sec-realtime" data-sec="sec-realtime" title="第1周：采集展示 · 第10周：观测vs状态">📈 实时数据 <small>W1/W10</small></a>
+    <a class="navlink" href="#sec-task" data-sec="sec-task" title="第2周：远程采集 · 第7周：按需取图 · 第18周：现场验收">🎯 任务下发 <small>W2/W7/W18</small></a>
+    <a class="navlink" href="#sec-smart" data-sec="sec-smart" title="第4周：自然语言 · 第5周：语音 · 第12周：偏好纠错">🤖 智能交互 <small>W4/W5/W12</small></a>
+    <a class="navlink" href="#sec-context" data-sec="sec-context" title="第11周：多源证据 · 第8周：推理反馈">🧩 上下文证据 <small>W8/W11</small></a>
+    <a class="navlink" href="#sec-network" data-sec="sec-network" title="第3周：断网反馈 · 第14周：补传">🔌 网络补传 <small>W3/W14</small></a>
+    <a class="navlink" href="#sec-verify" data-sec="sec-verify" title="18 周任务验证清单，逐周勾选留痕">✅ 每周验证 <small>W1-18</small></a>
   </div>
   <span class="dev-badge waiting" id="dev_badge" title="开发板在线状态（以板端心跳为准）">
     <span class="dot"></span><span id="dev_badge_txt">等待中</span>
@@ -646,7 +683,7 @@ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
       <div class="hint">云端后台调度：启用后由服务器按周期自动下发抓拍任务；板端忙碌的轮次自动跳过；达到批次上限后自动停止。</div>
     </div>
   </section>
-  <section class="col" data-view-item data-view="sec-realtime sec-device">
+  <section class="col" data-view-item data-view="sec-realtime">
     <div class="card" id="sec-realtime" data-view-item data-view="sec-realtime">
       <div class="card-h"><span class="card-t">📈 IMU 实时波形 (Acc X/Y/Z)</span>
         <span class="legend"><span><i style="background:#22d3ee"></i>Acc X</span><span><i style="background:#a78bfa"></i>Acc Y</span><span><i style="background:#34d399"></i>Acc Z</span></span>
@@ -659,8 +696,8 @@ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
       <div class="hint mono" id="imu_fresh_line" title="IMU 观测状态与三种时间戳（采集/接收/展示）">IMU 观测状态：--</div>
       <div class="obs-net-warn" id="imu_net_nodata" style="display:none">⚠️ 网络连通，但传感器无新数据</div>
     </div>
-    <div class="card" id="sec-device" data-view-item data-view="sec-device">
-      <div class="card-h"><span class="card-t">📶 设备状态</span></div>
+    <div class="card" id="sec-device" data-view-item data-view="sec-realtime">
+      <div class="card-h"><span class="card-t">📶 设备状态 · 数据新鲜度（W1/W10）</span></div>
       <div class="dash four">
         <div class="dash-item"><div class="dash-k">开发板 IP</div><div class="dash-v mono" id="dev_ip">--</div></div>
         <div class="dash-item"><div class="dash-k">RSSI 信号强度</div><div class="dash-v mono" id="dev_rssi">32</div><div class="bars"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></div></div>
@@ -682,8 +719,8 @@ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
       </div>
     </div>
   </section>
-  <section class="card gallery-card" id="sec-history" data-view-item data-view="sec-history">
-    <div class="card-h"><span class="card-t">🖼 照片画廊与完整性校验 (Photo Gallery)</span>
+  <section class="card gallery-card" id="sec-history" data-view-item data-view="sec-task">
+    <div class="card-h"><span class="card-t">🖼 本次采集结果与照片画廊 · 抓拍后看这里（W2/W7/W18）</span>
       <span class="pill pill-dim" id="photo_count">0 张</span>
       <label class="retention">云端保留时长
         <select id="retention" onchange="retentionChange(this.value)">
@@ -697,8 +734,8 @@ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
     <div id="gallery" class="gallery"></div>
     <div id="empty_state" class="empty-state" style="display:none"><div class="icon">📦</div><div>暂无照片</div></div>
   </section>
-<section class="card gallery-card" data-view-item data-view="sec-task">
-    <div class="card-h"><span class="card-t">🤖 AI 助手 · 自然语言控制</span>
+<section class="card gallery-card" id="sec-smart" data-view-item data-view="sec-smart">
+    <div class="card-h"><span class="card-t">🤖 AI 助手 · 自然语言控制（W4/W5/W6）</span>
       <span class="pill pill-info" id="chat_tool_pill" style="display:none"></span>
     </div>
     <div class="chat-panel">
@@ -737,7 +774,7 @@ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
     </div>
   </section>
   <!-- week11: 系统上下文与证据（三层：① 原始证据 → ② 系统推理 → ③ 交互追问），每 2s 轮询 /api/context -->
-  <section class="card gallery-card" id="ctx_card" data-view-item data-view="sec-about">
+  <section class="card gallery-card" id="ctx_card" data-view-item data-view="sec-context">
     <span id="sec-about"></span>
     <div class="card-h"><span class="card-t">🧩 系统上下文与证据 · 关于本组</span>
       <span class="pill pill-info" id="ctx_rule_pill" title="后端规则表版本（来自 /api/context.rule_version）">规则表 --</span>
@@ -773,8 +810,8 @@ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
     </div>
   </section>
   <!-- week12: 用户交互提醒偏好（交互提醒偏好卡片：三选项 + 保存 / 恢复默认 + 版本与决策日志） -->
-  <section class="card gallery-card" id="pref_card" data-view-item data-view="sec-about">
-    <div class="card-h"><span class="card-t">🎛 交互提醒偏好（用户偏好设置）</span>
+  <section class="card gallery-card" id="pref_card" data-view-item data-view="sec-smart">
+    <div class="card-h"><span class="card-t">🎛 交互提醒偏好（用户偏好设置 · W9/W12）</span>
       <span class="pill pill-info" id="pref_ver_pill" title="当前生效的偏好配置版本（/api/preferences.config_version）">配置 --</span>
       <span class="pill pill-dim" id="pref_state_pill" title="这份偏好会怎么改变“打扰”行为">状态 --</span>
       <span class="pill pill-dim mono" id="pref_poll_pill" style="margin-left:auto">轮询 2s · 等待首次读取</span>
@@ -830,8 +867,8 @@ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
     </div>
   </section>
 <!-- week14: 断网感知 · 本地缓存队列 · 恢复后补传（本地已保存 ⇄ 远端待接收） -->
-  <section class="card gallery-card" id="net_card" data-view-item data-view="sec-device">
-    <div class="card-h"><span class="card-t">🔌 网络与补传（本地已保存 · 远端待接收）</span>
+  <section class="card gallery-card" id="net_card" data-view-item data-view="sec-network">
+    <div class="card-h"><span class="card-t">🔌 网络与补传（本地已保存 · 远端待接收 · W3/W14）</span>
       <span class="pill pill-live" id="net_state_pill" title="远端投递通道状态（/api/network/status.mode）">状态 --</span>
       <span class="pill pill-dim" id="net_pending_pill" title="本地队列里“待远端接收”的条数：断网期间收集，恢复后按原始采集时间依次补传">待发送 -- 条</span>
       <span class="pill pill-dim mono" id="net_poll_pill" style="margin-left:auto">轮询 2s · 等待首次读取</span>
@@ -883,6 +920,22 @@ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
       </div>
     </div>
   </section>
+<!-- 每周验证清单：按 18 张任务卡，逐周展开 / 勾选 / 进度本地保存 -->
+<section class="card gallery-card" id="sec-verify" data-view-item data-view="sec-verify">
+  <div class="card-h"><span class="card-t">✅ 每周任务验证清单（18 周 · 照着点，做完打勾）</span>
+    <span class="pill pill-dim" id="vf_saved">进度自动保存</span>
+  </div>
+  <div class="vf-progress">
+    <b id="vf_pct">0 / 0 步</b>
+    <div class="vf-bar"><i id="vf_bar"></i></div>
+    <button class="vf-reset" onclick="vfReset()">↺ 清空进度</button>
+  </div>
+  <div class="hint" style="margin-bottom:14px">
+    用法：展开某一周 → 按步骤操作 → 勾选完成的步骤。勾选状态存在你自己的浏览器里，刷新不会丢；换浏览器/清缓存会重置。
+    带 <b>⚠️ 待补验</b> 的是环境限制项（VPS 无外网/无 AI 依赖），照文档如实标注即可，不要写成"已通过"。
+  </div>
+  <div id="vf_list"></div>
+</section>
 </main>
 <!-- week9: 主动询问交互框（视觉判定“画面不可用”时弹出；与本次采集 request_id/prompt_id 强绑定） -->
 <div class="prompt-mask" id="prompt_mask" role="dialog" aria-modal="true" aria-labelledby="prompt_title">
@@ -3902,8 +3955,160 @@ function updateDevBadge(devOffline, status){
   else { cls += 'online'; txt = '在线'; }
   b.className = cls; t.innerText = txt;
 }
+// ============ 每周验证清单（18 张任务卡，勾选进度存 localStorage）============
+// 每项: {w:周次, t:主题, v:对应视图, s:[步骤], note:如实标注(可选)}
+const VF_WEEKS = [
+  {w:1,t:'构建开发板传感数据采集与 Web 展示系统',v:'sec-realtime',s:[
+    '打开「📈 实时数据」，记下 IMU 波形 Acc X/Y/Z 数值',
+    '用手轻晃开发板，确认波形跟着变',
+    '新标签打开 api/imu_data，确认 source=device、received_at 是刚才时间',
+    '拔掉开发板电源等 5 秒，看波形冻结、状态显示离线/未更新']},
+  {w:2,t:'Web 远程采集指令与执行结果反馈',v:'sec-task',s:[
+    '在「🎯 任务下发」看仪表盘当前任务 ID 与状态（一般 IDLE）',
+    '点「📷 立即抓拍」，盯仪表盘 ID 变化、状态 IDLE→采集中→完成',
+    '看右侧照片画廊新增一张，时间是刚才',
+    '连点两次确认是两个不同 ID、两张不同照片',
+    '关掉开发板再点一次，看等待/超时，旧照片不被标成本次完成']},
+  {w:3,t:'按键触发与物理反馈闭环',v:'sec-network',s:[
+    '打开「🔌 网络补传」，点「🔌 模拟断网」',
+    '断网状态下点「📷 立即抓拍」触发一次操作',
+    '看面板显示"本地已保存/远端待接收"和"待发送 N 条"，不能出现"已收到"',
+    '点「✅ 恢复网络（自动补传）」，看待发送归零'],
+    note:'⚠️ 待补验：任务卡要求实体按键+屏幕/灯光/蜂鸣反馈，本系统用网页按钮模拟该链路。'},
+  {w:4,t:'用自然语言查询与请求采集',v:'sec-smart',s:[
+    '打开「🤖 智能交互」AI 助手，输入「查看上次数据」→ 返回旧时间、不产生新照片',
+    '再输入「重新采集一次」→ 触发新采集、产生新照片',
+    '试一句含糊的("看看情况")，看是否老实说信息不足',
+    '打开 api/chat/health 截图记录语言服务状态'],
+    note:'⚠️ 待补验：VPS 无外网与 API Key，语言服务可能不可用；按任务卡"备用路径"标注为结构化样例。'},
+  {w:5,t:'接通按键说话与语音播报',v:'sec-smart',s:[
+    '点「🎤 按住说话 (PTT)」或「📁 上传音频文件」试一次输入',
+    '观察录音、识别、任务执行、播放各阶段状态',
+    '试一次静音输入，看有无可理解的失败反馈',
+    '确认文字输入入口仍然可用'],
+    note:'⚠️ 待补验：ASR/TTS 依赖服务，VPS 装不了相关依赖；不可用时截图记录提示并写明运行位置。'},
+  {w:6,t:'让语音任务可以澄清与停止',v:'sec-smart',s:[
+    '发起一个任务后马上点「🛑 停止任务」',
+    '等几秒确认旧任务迟到结果没有再弹出/触发动作',
+    '连续发起两次查询，看第二次结果没被第一次覆盖',
+    '用仪表盘的当前任务 ID 把日志和结果对应起来']},
+  {w:7,t:'按需获取一张环境图像',v:'sec-task',s:[
+    '先什么都不点，看照片画廊张数不变',
+    '点「📷 立即抓拍」→ 画廊新增一张带采集时间',
+    '用手遮住镜头再抓一次 → 看"画面可能被遮挡"警告',
+    '松开手再抓一次 → 恢复正常',
+    '打开 api/photos 对照台账每张图的时间与状态']},
+  {w:8,t:'把视觉推理结果变成可理解反馈',v:'sec-context',s:[
+    '抓一张图后点「🔍 AI 识别」，看标签、分数、引擎、低分反馈',
+    '点「♻️ 重新识别」验证重新推理',
+    '点纠正→「💾 保存纠正」验证人工纠错入口',
+    '对照正常图/遮挡图看反馈措辞有无区分'],
+    note:'⚠️ 已装纯 Pillow 识别后端：VPS 无 NumPy，识别走纯 Pillow 降级，分数是"置信度"不是准确率。真实模型推理仍待补验。'},
+  {w:9,t:'用视觉事件触发一次主动询问',v:'sec-smart',s:[
+    '打开「🎛 交互提醒偏好」，看当前偏好与配置版本并截图',
+    '抓一张被遮挡的图，看黄条/状态提示（不弹窗）',
+    '打开 api/preferences 确认 preference 值',
+    '说明：改回 low_conf_only 可恢复弹窗与"确认/忽略"交互'],
+    note:'⚠️ 说明：为避免无 AI 依赖时反复打扰，已设 never_ask（关弹窗），改为黄条+后台记录；功能与冷却逻辑保留。'},
+  {w:10,t:'区分传感器观测与当前状态',v:'sec-realtime',s:[
+    '点「🔍 原始数据观测对照」或设备状态里的"数据新鲜度"，看每项观测/接收时间、数据年龄',
+    '对照"最近上传""阈值""展示刷新回执 displayed_at"',
+    '设备在线但停一会儿不传 → 看"网络连通但无新数据"/陈旧判定',
+    '打开 api/observation 截图原始对照数据']},
+  {w:11,t:'根据多源证据组织交互上下文',v:'sec-context',s:[
+    '打开「🧩 系统上下文与证据」，看原始观测/派生状态/交互决策三层',
+    '看"规则表""绑定""轮询 2s"等字段',
+    '抓一张遮挡图，确认没有把"画面不可用"升级成"危险/安全判断"']},
+  {w:12,t:'让用户纠错影响后续提醒',v:'sec-smart',s:[
+    '在偏好面板记下配置版本（如 v1）',
+    '改一次偏好→「💾 保存偏好」→ 看版本变成 v2',
+    '点「↩️ 撤回上一次修改」→ 回到 v1；点「♻️ 恢复默认」→ 回默认',
+    '打开 api/preferences 对照每步的 preference 和 config_version']},
+  {w:13,t:'连接目标端推理与联网服务',v:'sec-network',s:[
+    '写一张运行位置表：板端=IMU/抓拍/WiFi上报；VPS=网页/状态机/台账/AI；浏览器=ECharts/画廊',
+    '点「🔌 模拟断网」，看本地反馈是否仍在、AI/联网能力有无"不可用提示"',
+    '恢复网络，看提示消失'],
+    note:'⚠️ 待补验：AI 推理在服务端且降级，属于"服务端降级"，目标设备端侧推理待补。'},
+  {w:14,t:'断网时明确告知，恢复后正确补传',v:'sec-network',s:[
+    '点「🔌 模拟断网」',
+    '触发一次抓拍 → 看"待发送 N 条"增加、状态是"本地已保存/远端待接收"',
+    '打开 api/network/status 截图队列',
+    '点「✅ 恢复网络（自动补传）」→ 看待发送归零、补传时间被记录',
+    '核对补传数据带的是原始观测时间，没被当成实时']},
+  {w:15,t:'处理重复、迟到与过期任务',v:'sec-task',s:[
+    '快速连点两次「📷 立即抓拍」，看仪表盘任务 ID 与执行次数，确认没重复执行',
+    '断网期间发起命令，期间点「🛑 停止任务」，再恢复网络，看旧命令没复活',
+    '设备关机时重复点抓拍，看每次都是明确超时',
+    '用任务 ID 把异常序列串起来，写一句"故障定位在哪个环节"']},
+  {w:16,t:'用任务与运行数据检验体验（重点）',v:'sec-verify',s:[
+    '命令行运行 sim_board.py --rounds 20 --interval 3（真实访问服务器）',
+    '截图脚本输出的成功率、各端点次数、延迟统计',
+    '找一位同伴各做一次正常任务(抓拍+ACK)与失败任务(遮挡/断网)',
+    '记录成功/失败、等待时间、误解点，标为"同伴测试"',
+    '与第 9 周同类任务对照，做"问题—证据—修改建议"表'],
+    note:'同伴测试不外推到儿童/老人群体；保留失败尝试和样本数，满意评价不能替代成功证据。'},
+  {w:17,t:'完成改进与个人项目迁移',v:'sec-verify',s:[
+    '看 migration_demo/ 里的 op_log.py 与 test_run.py',
+    '命令行运行 test_run.py，截图生成的 operation.log',
+    '做一处小修改（如改 LOG_FILE 路径）再跑一次，做修改前后对照',
+    '写下：输入是什么、状态怎么记、输出是什么、失败怎么处理']},
+  {w:18,t:'现场验收与联合复盘',v:'sec-task',s:[
+    '正常任务：点抓拍→仪表盘流转→画廊出现新照片→点 ACK→看 displayed_at，整页截图',
+    '失败任务：遮镜头或模拟断网后抓拍→看失败/待发送→恢复后点「⬆️ 立即补传」，整页截图',
+    '核对：真实模型、实体操作、运行位置、数据来源、版本号逐项对照报告',
+    '在文末"未完成能力清单"列出待补验项']}
+];
+const VF_KEY = 'imu_weekly_checklist_v1';
+function vfLoad(){ try { return JSON.parse(localStorage.getItem(VF_KEY)) || {}; } catch(_){ return {}; } }
+function vfSave(d){ try { localStorage.setItem(VF_KEY, JSON.stringify(d)); } catch(_){} }
+function vfToggle(week, idx, el){
+  const d = vfLoad(), k = week + '_' + idx;
+  d[k] = el.checked ? 1 : 0; vfSave(d);
+  el.closest('.vf-step').classList.toggle('done', !!d[k]);
+  vfProgress();
+}
+function vfProgress(){
+  let total=0, done=0;
+  VF_WEEKS.forEach(w=>w.s.forEach((_,i)=>{ total++; if(vfLoad()[w.w+'_'+i]) done++; }));
+  const pct = $('vf_pct'), bar = $('vf_bar');
+  if (pct) pct.textContent = done + ' / ' + total + ' 步';
+  if (bar) bar.style.width = (total ? (done/total*100) : 0) + '%';
+}
+function vfReset(){
+  if (!confirm('确定清空所有勾选进度？此操作不可撤销。')) return;
+  try { localStorage.removeItem(VF_KEY); } catch(_){}
+  renderChecklist();
+}
+function renderChecklist(){
+  const box = $('vf_list'); if (!box) return;
+  const d = vfLoad();
+  let html = '';
+  VF_WEEKS.forEach(function(w){
+    const wDone = w.s.filter((_,i)=>d[w.w+'_'+i]).length;
+    const allDone = wDone === w.s.length;
+    html += '<div class="vf-week' + (allDone?' done':'') + '" id="vf_w' + w.w + '">';
+    html += '<div class="vf-head" onclick="vfToggleWeek(' + w.w + ')">'
+         + '<span class="vf-num">W' + w.w + '</span>'
+         + '<span class="vf-title">' + esc(w.t) + '<small>对应视图：' + esc(w.v.replace('sec-','')) + '</small></span>'
+         + '<span class="vf-cnt">' + wDone + '/' + w.s.length + '</span><span class="vf-caret">▶</span></div>';
+    html += '<div class="vf-body"><div class="vf-goal">🎯 本周要证明：照下面步骤做出证据，三处（开发板 / api 原始记录 / 网页显示）要对得上。</div>';
+    w.s.forEach(function(step, i){
+      const k = w.w + '_' + i, on = !!d[k];
+      html += '<label class="vf-step' + (on?' done':'') + '"><input type="checkbox" ' + (on?'checked':'')
+           + ' onchange="vfToggle(' + w.w + ',' + i + ',this)"><span><span class="vf-tag">步骤' + (i+1) + '</span>' + esc(step) + '</span></label>';
+    });
+    if (w.note) html += '<div class="vf-note">' + esc(w.note) + '</div>';
+    html += '<div class="vf-tools"><button class="vf-reset" onclick="vfGoto(\'' + w.v + '\')">→ 去对应面板操作</button></div>';
+    html += '</div></div>';
+  });
+  box.innerHTML = html;
+  vfProgress();
+}
+function vfToggleWeek(w){ const el = $('vf_w'+w); if (el) el.classList.toggle('open'); }
+function vfGoto(v){ switchView(v, true); }
+
 // 分类视图：点击导航后只显示对应分类（不再把所有卡片堆在一页）
-const VIEW_IDS = ['sec-realtime','sec-task','sec-history','sec-device','sec-about'];
+const VIEW_IDS = ['sec-realtime','sec-task','sec-smart','sec-context','sec-network','sec-verify'];
 function switchView(view, updateHash){
   if (VIEW_IDS.indexOf(view) < 0) view = 'sec-realtime';
   document.body.setAttribute('data-view', view);
@@ -3953,6 +4158,7 @@ function initNavUX(){
 // ============ DOMContentLoaded: 所有顶层初始化调用集中在此，避免 DOM 未就绪导致 JS 崩溃 ============
 document.addEventListener('DOMContentLoaded', function(){
   initNavUX();                                    // UI 重构：分类视图切换 / 返回顶部 / 遮罩外部关闭
+  renderChecklist();                              // 每周验证清单：渲染 18 周可勾选步骤
   initChart();                                    // week7: ECharts / Canvas fallback 初始化
   updateImu();                                    // week7: 首帧 IMU 数据取一次
   refresh();                                      // week7: 首帧 status + photos 取一次
