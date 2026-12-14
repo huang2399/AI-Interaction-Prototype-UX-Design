@@ -596,8 +596,19 @@ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
 .vf-step .vf-proof{text-decoration:none;}
 .vf-proof-line{display:block; font-size:10.5px; font-family:Consolas,monospace; color:var(--dim);
   margin:2px 0 0; line-height:1.5; word-break:break-all; text-decoration:none;}
+.vf-proof-line.basis{color:#7dd3fc; opacity:.85;}
 .vf-auto-sum{font-size:11.5px; color:var(--dim); margin:2px 0 10px; line-height:1.6; padding:8px 11px;
   border-radius:8px; background:rgba(34,211,238,.06); border:1px dashed rgba(34,211,238,.3);}
+/* ---- 证据图网页内预览 ---- */
+.vf-evidence-preview{display:none; margin-top:18px; border:1px solid rgba(34,211,238,.35); border-radius:11px;
+  background:var(--card2); padding:14px;}
+.vf-ev-head{display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
+  margin-bottom:12px; font-size:13px; color:var(--cyan);}
+.vf-evidence-preview img{display:block; width:100%; height:auto; border-radius:8px; background:#0f172a;
+  border:1px solid var(--line);}
+.vf-ev-md{margin-top:14px; font-size:11.5px; color:var(--dim);}
+.vf-ev-md textarea{display:block; width:100%; min-height:200px; margin-top:7px; padding:10px 12px; border-radius:8px;
+  border:1px solid var(--line); background:#0b1220; color:#cbd5e1; font:11.5px/1.6 Consolas,monospace; resize:vertical;}
 @media (max-width:900px){ .vf-body{padding-left:16px;} }
 </style>
 </head>
@@ -949,13 +960,13 @@ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
     <button class="vf-reset" onclick="vfReset()">↺ 清空进度</button>
   </div>
   <div class="vf-actions">
-    <button class="vf-action" id="vf_autocheck_btn" onclick="vfAutoCheck()">🔍 自动检测并勾选</button>
-    <button class="vf-action ghost" onclick="vfExportEvidence()">📸 导出截图证据（PNG）</button>
+    <button class="vf-action" id="vf_autocheck_btn" onclick="vfAutoCheck()">🔍 客观检测并勾选</button>
+    <button class="vf-action ghost" onclick="vfExportEvidence()">📸 导出证据图（网页预览+下载+报告片段）</button>
   </div>
   <div id="vf_auto_sum" class="vf-auto-sum" style="display:none"></div>
   <div class="hint" style="margin-bottom:14px">
-    用法：<b>①点「🔍 自动检测并勾选」</b>——系统会读取服务器真实数据， objectively 核对能自动判定的步骤（如数据来源、时间新鲜度、照片、识别结果、网络队列），通过的自动打勾并显示绿色凭证；需要你动手的步骤会标注「需手动」。<b>②展开某一周按步骤操作</b>，把需手动的步骤自己勾上。
-    勾选状态与检测凭证存在你自己的浏览器里，刷新不会丢；换浏览器/清缓存会重置。带 <b>⚠️ 待补验</b> 的是环境限制项，照文档如实标注即可。
+    用法：<b>①先展开某一周按步骤操作</b>（晃板、抓拍、断网这些要你亲手做）。<b>②点「🔍 客观检测并勾选」</b>——系统读服务器真实数据，<b>只把"数据来源真实 + 状态新鲜/确有变化"的步骤自动勾</b>（如 source=device、刚收到的 IMU、今天的照片/识别、确实发生过的补传）；<b>接口能读到、默认状态、历史照片这类"环境快照"只给凭证、不自动勾</b>，因为它证明不了你做过——每条凭证下都写了判定依据。<b>③需手动的步骤自己勾</b>。<b>④点「📸 导出证据图」</b>——按 18 周生成卡片式长图，网页内直接预览 + 下载 PNG + 生成可贴进报告的 Markdown 片段。
+    勾选状态与凭证存在你自己的浏览器里，刷新不丢；换浏览器/清缓存会重置。带 <b>⚠️ 待补验</b> 的是环境限制项，照文档如实标注即可。
   </div>
   <div id="vf_list"></div>
 </section>
@@ -4081,6 +4092,47 @@ const VF_WEEKS = [
     '核对：真实模型、实体操作、运行位置、数据来源、版本号逐项对照报告',
     '在文末"未完成能力清单"列出待补验项']}
 ];
+// 每周"要证明什么/截图清单"——与 docs/weekly_verification_guide.md 一一对应，用于证据图按周展示
+const VF_GOALS = {
+  1:'IMU 数据是真从开发板传到服务器再显示到网页，停采后老实说未更新',
+  2:'点"采集"是新采集而非翻旧图；每次请求有独立 request_id',
+  3:'断网时本地确认"操作已触发"，但绝不显示"对方已收到"',
+  4:'「查看上次数据」与「重新采集一次」是两种任务，且不编造结果',
+  5:'从说话到听到回答，每步状态可见；无声/失败/超时都有反馈',
+  6:'中途取消后迟到结果不得复活；新任务不被旧结果覆盖',
+  7:'只有请求后才取图；图带采集时间；旧图不能标成本次成功',
+  8:'标签+分数表达成"看到什么+有何不确定"；分数是置信度非正确率',
+  9:'画面不可用能主动问"是否重拍"，拒绝后不反复打扰',
+  10:'不同来源数据不同步到达，旧数据不能当当前状态',
+  11:'能回答"已知什么+还该问什么"，保留来源/时间/规则版本',
+  12:'用户纠错能被记住，同一事件重放不重复提醒，可撤回/恢复默认',
+  13:'说清哪些在设备端、哪些依赖网络；能力不可用要有提示',
+  14:'断网时明确"本地已存、远端未收"；恢复后旧数据不冒充实时',
+  15:'取消/过期不复活；重复不重复执行；故障能定位到环节',
+  16:'用真实数据证明看得懂/操作得了/出错能恢复，保留失败与样本数',
+  17:'能解释输入/状态/输出/失败处理，并独立完成一处小修改',
+  18:'一个正常任务+一个失败任务说明真实能力，未完成项明确列出'
+};
+const VF_SHOTS = {
+  1:'晃动前波形 / 晃动后波形 / api/imu_data JSON / 断电后设备状态',
+  2:'抓拍前仪表盘 / 抓拍后仪表盘(新ID) / 画廊新照片 / 关机超时提示',
+  3:'断网状态 / 本地确认待发送 / 恢复后的队列',
+  4:'两次指令对话与结果 / api/chat/health 状态',
+  5:'语音面板各状态 / 无声输入反馈 / 文字入口可用',
+  6:'停止前状态 / 停止后旧结果未触发 / 两次任务ID对照',
+  7:'抓拍前画廊 / 抓拍后新图 / 遮挡警告 / api/photos 台账',
+  8:'识别结果区 / 纠正重新识别 / 低分样例反馈',
+  9:'偏好面板(never_ask) / 低分黄条状态 / api/preferences JSON',
+  10:'数据新鲜度面板 / 观测对照弹窗 / api/observation JSON',
+  11:'上下文与证据面板 / 三层对照 / 遮挡样例表述',
+  12:'v1 / v2保存后 / 撤回恢复默认 / api/preferences JSON',
+  13:'运行位置表 / 断网前后对比 / 能力不可用提示',
+  14:'断网时队列 / api/network/status / 恢复后归零 / 补传时间',
+  15:'连点两次仪表盘 / 取消后状态 / 恢复后状态 / 异常序列记录',
+  16:'sim_board.py 统计输出 / 同伴测试记录 / 问题-证据-建议表',
+  17:'test_run.py 输出 / operation.log / 修改前后对照',
+  18:'正常任务整页 / 失败任务整页 / 未完成能力清单'
+};
 const VF_KEY = 'imu_weekly_checklist_v1';
 const VF_PROOF_KEY = 'imu_weekly_proof_v1';
 function vfLoad(){ try { return JSON.parse(localStorage.getItem(VF_KEY)) || {}; } catch(_){ return {}; } }
@@ -4102,74 +4154,126 @@ async function vfFetchAll(){
   out._ts = Date.now();
   return out;
 }
-// 检测器返回 {ok:true/false/null, proof:'凭证文本'}；ok=null 表示"机器判不了，需手动"
+// ===== 判定分级（关键：不把"接口能读到 / 默认状态 / 历史数据"当成"你做过"）=====
+// level='objective' 客观证据：真实来源 + 新鲜状态，机器能替你证明 → 可自动勾选
+// level='snapshot' 环境快照：只能证明"系统此刻有这个状态/接口可读"，证明不了你做了该步骤 → 只给凭证，绝不自动勾
+// 每个检测器返回 {ok, level, proof, basis}：basis=判定依据（读哪个接口/字段、为什么这样判）
 function vfMsToLocal(ms){ if(!ms) return '—'; try{ const d=new Date(ms);
   return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')
     +' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+':'+String(d.getSeconds()).padStart(2,'0'); }catch(_){ return '—'; } }
+function vfIsToday(ms){ if(!ms||ms<=0) return false; try{ const d=new Date(ms),n=new Date();
+  return d.getFullYear()===n.getFullYear()&&d.getMonth()===n.getMonth()&&d.getDate()===n.getDate(); }catch(_){ return false; } }
+function vfAgeSec(ms, now){ return ms? Math.max(0,(now-ms)/1000):null; }
 const VF_CHECKS = {
-  // W1: 实时数据有 device 来源 + 时间新鲜
-  '1_0': function(s){ const imu=s.imu_data; if(!imu) return {ok:null,proof:'接口未响应'};
+  // W1-步骤1：数据确实来自开发板（source=device 是硬事实，模拟数据写 simulated）
+  '1_0': function(s){ const imu=s.imu_data; if(!imu) return {ok:null,level:'snapshot',proof:'api/imu_data 未响应',basis:'读取 api/imu_data'};
     const n=(imu.history||[]).length, src=imu.source;
-    return {ok: n>0 && src==='device', proof:'history='+n+' 点 · source='+src+' · 设备在线='+imu.device_online}; },
-  '1_2': function(s){ const imu=s.imu_data; if(!imu||!imu.latest) return {ok:null,proof:'无最新数据'};
-    const lat=imu.latest, age=(imu.server_time_ms-(lat.received_at_ms||0))/1000;
-    return {ok: lat.source==='device' && age>=0 && age<60,
-      proof:'source='+lat.source+' · received_at='+lat.received_at+' · 距今'+age.toFixed(1)+'s'}; },
-  // W2: 任务状态机 / 画廊新照片
-  '2_0': function(s){ const st=s.status; if(!st) return {ok:null,proof:'接口未响应'};
-    return {ok: !!st.capture, proof:'任务状态='+(st.status||'?')+' · capture_id='+(st.capture_request_id||'—')+' · 完成态='+st.capture}; },
-  '2_2': function(s){ const ps=(s.photos||{}).photos||[]; const fresh=ps.filter(function(p){ return p.status==='stored'; }).slice(0,1);
-    if(!fresh.length) return {ok:false, proof:'画廊暂无 stored 照片'};
-    const p=fresh[0]; return {ok:true, proof:'最新照片='+p.name+' · '+p.time_ms_str+' · 状态='+p.status}; },
-  // W3: 网络状态（machine 只能证明当前态，断网动作需手动）
-  '3_2': function(s){ const n=s['network/status']; if(!n) return {ok:null,proof:'接口未响应'};
-    return {ok: n.offline===true && n.pending_count>0, proof:'离线='+n.offline+' · 待发送='+n.pending_count+' 条（断网动作需手动触发）'}; },
-  '3_3': function(s){ const n=s['network/status']; if(!n) return {ok:null,proof:'接口未响应'};
-    return {ok: n.online===true && n.pending_count===0, proof:'在线='+n.online+' · 待发送='+n.pending_count+' · 已送达='+(n.counters||{}).delivered}; },
-  // W4: 语言服务健康
-  '4_3': function(s){ const h=s['chat/health']; if(!h) return {ok:null,proof:'接口未响应'};
-    return {ok: h.llm_configured===true, proof:'llm_configured='+h.llm_configured+' · model='+h.model+' · '+h.endpoint}; },
-  // W7: 照片台账可读（对照 api/photos）
-  '7_4': function(s){ const ps=(s.photos||{}).photos||[]; return {ok: ps.length>0,
-    proof:'台账 '+ps.length+' 条 · 每条含 ts_ms/time_ms_str/status/request_id，可逐张对照'}; },
-  // W8: AI 识别结果
-  '8_0': function(s){ const ps=(s.photos||{}).photos||[]; const ai=ps.filter(function(p){ return p.ai_status==='success' && p.ai_label; }).slice(0,1);
-    if(!ai.length) return {ok:false, proof:'暂无 ai_status=success 的识别记录（先抓拍并点识别）'};
-    const p=ai[0]; return {ok:true, proof:'label='+p.ai_label+' · score='+p.ai_score+' · engine='+p.ai_engine+' · backend='+p.ai_backend}; },
-  // W9: 偏好配置可读
-  '9_2': function(s){ const p=s.preferences; if(!p) return {ok:null,proof:'接口未响应'};
-    return {ok: !!p.preference, proof:'preference='+p.preference+' · config_version='+p.config_version+' · 默认='+p.default_preference}; },
-  // W10: 观测三时间字段齐全
-  '10_3': function(s){ const o=s.observation; if(!o) return {ok:null,proof:'接口未响应'};
-    const ph=o.photo||{}; return {ok: ph.available===true && !!ph.received_at,
-      proof:'collected='+(ph.collected_at||'null')+' · received='+ph.received_at+' · displayed='+(ph.displayed_at||'null')+' · skew='+ph.skew_ms+'ms'}; },
-  // W12: 偏好版本号
-  '12_3': function(s){ const p=s.preferences; if(!p) return {ok:null,proof:'接口未响应'};
-    return {ok: !!p.config_version, proof:'config_version='+p.config_version+' · preference='+p.preference+' · 历史='+(p.history_count||0)+' 版'}; },
-  // W14: 网络队列快照
-  '14_2': function(s){ const n=s['network/status']; if(!n) return {ok:null,proof:'接口未响应'};
-    return {ok: true, proof:'mode='+n.mode+' · pending='+n.pending_count+' · delivered='+(n.counters||{}).delivered+' · 事件='+n.event_count}; },
-  '14_3': function(s){ const n=s['network/status']; if(!n) return {ok:null,proof:'接口未响应'};
-    return {ok: n.pending_count===0, proof:'pending='+n.pending_count+' · delivered='+(n.counters||{}).delivered+' · restored='+(n.counters||{}).resent}; }
+    return {ok:n>0&&src==='device',level:'objective',
+      proof:'history='+n+' 点 · source='+src+' · device_online='+imu.device_online,
+      basis:'api/imu_data.source 必须是 device（排除模拟预热点），且 history 有采样点'}; },
+  // W1-步骤3：本步就是"自动检测"，数据是刚收到的才算（>60s 视为陈旧，不算实时）
+  '1_2': function(s){ const imu=s.imu_data; if(!imu||!imu.latest) return {ok:null,level:'snapshot',proof:'无最新数据',basis:'读取 api/imu_data.latest'};
+    const lat=imu.latest, age=vfAgeSec(lat.received_at_ms||0, imu.server_time_ms||s._ts);
+    const fresh=lat.source==='device'&&age!==null&&age<60;
+    return {ok:fresh,level:'objective',
+      proof:'source='+lat.source+' · received_at='+lat.received_at+' · 距今'+(age===null?'—':age.toFixed(1)+'s'),
+      basis:'received_at_ms 与服务器时间差 <60s 且 source=device，才证明实时上传；旧数据不算'}; },
+  // W2-步骤1：仪表盘当前状态——接口只能读到"此刻"，证明不了你打开看过 → 快照
+  '2_0': function(s){ const st=s.status; if(!st) return {ok:null,level:'snapshot',proof:'api/status 未响应',basis:'读取 api/status'};
+    return {ok:null,level:'snapshot',
+      proof:'当前状态='+(st.status||'?')+' · capture_id='+(st.capture_request_id||'—'),
+      basis:'接口只能显示此刻状态，无法证明你"看过"仪表盘——请手动勾选'}; },
+  // W2-步骤3：画廊"本次新增"照片——必须是今天产生的，历史照片不算
+  '2_2': function(s){ const ps=(s.photos||{}).photos||[];
+    const today=ps.filter(function(p){ return p.status==='stored'&&vfIsToday(p.ts_ms); });
+    if(!today.length){ const any=ps.filter(function(p){return p.status==='stored';})[0];
+      return {ok:false,level:'objective',
+        proof:any?('最新一张='+any.time_ms_str+'（非今天，属历史照片，不算本次）'):'画廊暂无 stored 照片',
+        basis:'只把 ts_ms 为"今天"的 stored 照片算本次抓拍；历史照片不算'}; }
+    const p=today[0];
+    return {ok:true,level:'objective',
+      proof:'本次照片='+p.name+' · '+p.time_ms_str+' · request_id='+(p.request_id||'—'),
+      basis:'api/photos 中 ts_ms 为今天且 status=stored，证明今天确实抓拍过'}; },
+  // W3-步骤3：断网且有待发送——离线状态 + 队列积压是客观事实
+  '3_2': function(s){ const n=s['network/status']; if(!n) return {ok:null,level:'snapshot',proof:'接口未响应',basis:'读取 api/network/status'};
+    return {ok:n.offline===true&&n.pending_count>0,level:'objective',
+      proof:'offline='+n.offline+' · pending='+n.pending_count+' 条',
+      basis:'api/network/status.offline=true 且 pending_count>0，才证明断网且有本地待发'}; },
+  // W3-步骤4：恢复补传——必须真的发生过补传(resent>0)，默认在线+空队列不算
+  '3_3': function(s){ const n=s['network/status']; if(!n) return {ok:null,level:'snapshot',proof:'接口未响应',basis:'读取 api/network/status'};
+    const c=n.counters||{}, resent=c.resent||0;
+    return {ok:n.online===true&&n.pending_count===0&&resent>0,level:'objective',
+      proof:'online='+n.online+' · pending='+n.pending_count+' · 历史补传 resent='+resent,
+      basis:'必须 resent>0（发生过补传）且当前 pending=0；默认在线+空队列不算你做过'}; },
+  // W4-步骤4：语言服务健康——只是记录环境状态，不证明你查询过 → 快照
+  '4_3': function(s){ const h=s['chat/health']; if(!h) return {ok:null,level:'snapshot',proof:'接口未响应',basis:'读取 api/chat/health'};
+    return {ok:null,level:'snapshot',
+      proof:'llm_configured='+h.llm_configured+' · model='+(h.model||'—')+' · '+(h.endpoint||''),
+      basis:'此接口只记录语言服务是否配置，无法证明你做过查询/采集；请手动勾选'}; },
+  // W7-步骤5：台账可读——接口能读到不等于你逐张对照过 → 快照
+  '7_4': function(s){ const ps=(s.photos||{}).photos||[];
+    return {ok:null,level:'snapshot',
+      proof:'台账 '+ps.length+' 条 · 每条含 ts_ms/time_ms_str/status/request_id',
+      basis:'接口可读只能证明台账存在，无法证明你打开逐张对照；请手动勾选'}; },
+  // W8-步骤1：AI 识别——必须是今天的识别结果，且分数是置信度不是准确率
+  '8_0': function(s){ const ps=(s.photos||{}).photos||[];
+    const ai=ps.filter(function(p){ return p.ai_status==='success'&&vfIsToday(p.ai_ts_ms||0); })[0];
+    if(!ai){ const any=ps.filter(function(p){return p.ai_status==='success';})[0];
+      return {ok:false,level:'objective',
+        proof:any?('最近识别='+any.ai_label+'（非今天，不算本次）'):'暂无 ai_status=success 的识别记录',
+        basis:'只把 ai_ts_ms 为今天的识别算本次；score 是置信度，不是现实准确率'}; }
+    return {ok:true,level:'objective',
+      proof:'label='+ai.ai_label+' · score='+ai.ai_score+' · engine='+ai.ai_engine+' · backend='+ai.ai_backend,
+      basis:'ai_ts_ms 为今天 + ai_status=success，证明今天做过识别；score 是置信度'}; },
+  // W9-步骤3：偏好可读——是当前配置快照，不证明你打开确认过 → 快照
+  '9_2': function(s){ const p=s.preferences; if(!p) return {ok:null,level:'snapshot',proof:'接口未响应',basis:'读取 api/preferences'};
+    return {ok:null,level:'snapshot',
+      proof:'preference='+p.preference+' · config_version='+p.config_version+' · 默认='+p.default_preference,
+      basis:'只能读到当前偏好值，无法证明你打开确认过；请手动勾选'}; },
+  // W10-步骤4：观测三时间——只读到字段齐全，不证明你截图对照过 → 快照
+  '10_3': function(s){ const o=s.observation; if(!o) return {ok:null,level:'snapshot',proof:'接口未响应',basis:'读取 api/observation'};
+    const ph=o.photo||{};
+    return {ok:null,level:'snapshot',
+      proof:'collected='+(ph.collected_at||'null')+' · received='+ph.received_at+' · displayed='+(ph.displayed_at||'null')+' · skew='+ph.skew_ms+'ms',
+      basis:'字段齐全只证明系统记录了三处时间，无法证明你对照过；请手动勾选'}; },
+  // W12-步骤4：版本号存在——不能证明你改过偏好 → 快照
+  '12_3': function(s){ const p=s.preferences; if(!p) return {ok:null,level:'snapshot',proof:'接口未响应',basis:'读取 api/preferences'};
+    return {ok:null,level:'snapshot',
+      proof:'config_version='+p.config_version+' · preference='+p.preference+' · 历史记录='+(Array.isArray(p.history)?p.history.length:'—'),
+      basis:'版本存在不能证明你改过偏好，需看历史里今天的新版本；请手动勾选'}; },
+  // W14-步骤3：网络队列——只是截图动作，接口可读不证明你打开看过 → 快照
+  '14_2': function(s){ const n=s['network/status']; if(!n) return {ok:null,level:'snapshot',proof:'接口未响应',basis:'读取 api/network/status'};
+    return {ok:null,level:'snapshot',
+      proof:'mode='+n.mode+' · pending='+n.pending_count+' · delivered='+(n.counters||{}).delivered+' · 事件='+n.event_count,
+      basis:'接口可读只证明队列状态存在，无法证明你打开截图过；请手动勾选'}; },
+  // W14-步骤4：补传归零——必须真的发生过补传(resent>0)
+  '14_3': function(s){ const n=s['network/status']; if(!n) return {ok:null,level:'snapshot',proof:'接口未响应',basis:'读取 api/network/status'};
+    const c=n.counters||{}, resent=c.resent||0;
+    return {ok:n.pending_count===0&&resent>0,level:'objective',
+      proof:'pending='+n.pending_count+' · delivered='+(c.delivered||0)+' · 补传 resent='+resent,
+      basis:'必须 resent>0（发生过补传）且 pending=0；空队列默认值不算你做过'}; }
 };
 // 运行所有检测器生成凭证；doCheck=true 时顺带自动勾选。返回统计。
+// 关键：只有 level='objective' 且 ok=true 才自动勾；snapshot 只给凭证不勾。
 function vfRunChecks(s, proofs, doCheck){
   const d=vfLoad();
-  let autoPass=0, autoFail=0, needManual=0, checked=0;
+  let autoPass=0, autoFail=0, snapshot=0, needManual=0, checked=0;
   VF_WEEKS.forEach(function(w){
     w.s.forEach(function(_,i){
       const key=w.w+'_'+i, fn=VF_CHECKS[key];
       if(!fn) return;                       // 无检测器 = 需手动，不碰它的勾选状态
       checked++;
-      let r; try{ r=fn(s); }catch(e){ r={ok:null, proof:'检测异常:'+e.message}; }
-      proofs[key]={proof:r.proof, ts:s._ts, ok:r.ok};
-      if(r.ok===true){ if(doCheck) d[key]=1; autoPass++; }
-      else if(r.ok===false){ autoFail++; }
+      let r; try{ r=fn(s); }catch(e){ r={ok:null,level:'snapshot',proof:'检测异常:'+e.message,basis:'检测器异常'}; }
+      const level = r.level || 'snapshot';
+      proofs[key]={proof:r.proof, basis:r.basis||'', ts:s._ts, ok:r.ok, level:level};
+      if(level==='objective' && r.ok===true){ if(doCheck) d[key]=1; autoPass++; }
+      else if(level==='objective' && r.ok===false){ autoFail++; }
+      else if(level==='snapshot'){ snapshot++; }
       else { needManual++; }
     });
   });
   if(doCheck) vfSave(d);
-  return {checked:checked, autoPass:autoPass, autoFail:autoFail, needManual:needManual};
+  return {checked:checked, autoPass:autoPass, autoFail:autoFail, snapshot:snapshot, needManual:needManual};
 }
 async function vfAutoCheck(){
   const btn=$('vf_autocheck_btn'); if(btn){ btn.disabled=true; btn.textContent='⏳ 正在读取服务器数据…'; }
@@ -4180,13 +4284,16 @@ async function vfAutoCheck(){
   renderChecklist();
   const sum=$('vf_auto_sum');
   if(sum){ sum.style.display='block';
-    sum.innerHTML='<b>🔍 自动检测完成</b>（'+vfMsToLocal(s._ts)+'）：已客观核对 '+r.checked+' 步 — '
-      +'<span style="color:var(--green)">✅ 自动勾选 '+r.autoPass+'</span> · '
-      +'<span style="color:var(--red)">⚠️ 当前不满足 '+r.autoFail+'</span> · '
-      +'<span style="color:#fbbf24">✋ 需你手动 '+r.needManual+'</span>。'
-      +'绿色/红色凭证旁有真实数据；<b>红色≠失败，只是此刻还没做出该状态，按步骤操作后再点一次或手动勾</b>。其余未带凭证的步骤需人工判断（机器无法证明）。'; }
-  if(btn){ btn.disabled=false; btn.textContent='🔍 自动检测并勾选（重新检测）'; }
-  showToast('ok','自动检测完成：勾选 '+r.autoPass+' 步，'+r.autoFail+' 步待操作');
+    sum.innerHTML='<b>🔍 客观检测完成</b>（'+vfMsToLocal(s._ts)+'）：核对 '+r.checked+' 步 — '
+      +'<span style="color:var(--green)">✅ 客观证据自动勾 '+r.autoPass+'</span> · '
+      +'<span style="color:var(--red)">⚠️ 客观条件未满足 '+r.autoFail+'</span> · '
+      +'<span style="color:#38bdf8">🔵 环境快照 '+r.snapshot+'</span> · '
+      +'<span style="color:#fbbf24">✋ 需手动 '+r.needManual+'</span>。'
+      +'<br><b>判定规则</b>：只有「数据来源真实 + 状态新鲜/确有变化」才自动勾（如 source=device、数据是刚收到的、今天的照片/识别、确实发生过的补传）；'
+      +'<b>环境快照</b>（接口能读到、默认状态、历史数据）<b>只给凭证、不自动勾</b>——因为它证明不了"你做过这一步"。'
+      +'红色≠失败，只是此刻还没做出该状态。每条凭证下方都写了"判定依据"，点开本周就能看到。'; }
+  if(btn){ btn.disabled=false; btn.textContent='🔍 客观检测并勾选（重新检测）'; }
+  showToast('ok','客观检测完成：自动勾 '+r.autoPass+' 步，'+r.autoFail+' 步待操作');
 }
 
 // 加载一张照片为 Image（同源 ./photos/，带登录态），失败返回 null
@@ -4197,85 +4304,193 @@ function vfLoadImage(url){
     im.src=url;
   });
 }
-// ===== 导出截图证据：自动检测 + 最新抓拍照片 + 真实凭证，渲染成一张 PNG =====
-async function vfExportEvidence(){
-  const btn=document.querySelector('.vf-action.ghost');
-  if(btn){ btn.disabled=true; btn.textContent='⏳ 生成中…'; }
-  // 关键修复：导出前先重新拉数据并跑检测，保证明细不为空（即使没点过"自动检测"按钮）
+// ===== 按周证据图：一周一张卡片，可直接贴进 docs/evidence/ 对应周的"证据粘贴区" =====
+// 设计：顶部总览头（时间/来源/进度/最新照片），下面 18 周每周一卡（要证明什么+步骤勾选+凭证+判定依据）
+function vfWrapText(g, text, maxW){
+  const chars=String(text).split(''); let line='', out=[];
+  chars.forEach(function(ch){
+    if(g.measureText(line+ch).width>maxW && line){ out.push(line); line=ch; } else { line+=ch; }
+  });
+  if(line) out.push(line);
+  return out;
+}
+function vfStatusOf(w, i, pr, d){
+  const key=w.w+'_'+i, done=!!d[key];
+  if(done && pr && pr.level==='objective') return {mark:'✅', color:'#34d399', label:'客观通过'};
+  if(done) return {mark:'☑', color:'#7dd3fc', label:'已手动勾选'};
+  if(pr && pr.level==='snapshot') return {mark:'🔵', color:'#38bdf8', label:'环境快照(需手动)'};
+  if(pr && pr.level==='objective' && pr.ok===false) return {mark:'⚠️', color:'#f87171', label:'客观条件未满足'};
+  return {mark:'⬜', color:'#94a3b8', label:'需手动'};
+}
+// 计算某周卡片高度
+function vfWeekCardH(w, proofs, d, g, inner){
+  let h = 70; // 卡头 + 要证明
+  w.s.forEach(function(step,i){
+    const pr=proofs[w.w+'_'+i];
+    h += 26; // 步骤行
+    if(pr){ h += 20; } // 凭证行
+  });
+  if(w.note) h += 44;
+  h += 34; // 截图清单区
+  return h + 22;
+}
+async function vfRenderEvidence(){
   try{ VF_SNAPSHOT=await vfFetchAll(); }catch(_){ VF_SNAPSHOT={_ts:Date.now()}; }
   const s=VF_SNAPSHOT, proofs=vfProofLoad(), d=vfLoad();
-  vfRunChecks(s, proofs, false);   // 只生成凭证，不改变你的勾选状态
+  vfRunChecks(s, proofs, false);
   vfProofSave(proofs);
-  // 取最新一张 stored 照片做证据缩略图
   const ps=(s.photos||{}).photos||[];
   const latest=ps.filter(function(p){return p.status==='stored'&&p.name;}).slice(0,1)[0]||null;
   let photoImg=null;
-  if(latest){ photoImg=await vfLoadImage('./photos/'+encodeURIComponent(latest.name)); }
+  if(latest) photoImg=await vfLoadImage('./photos/'+encodeURIComponent(latest.name));
 
-  const W=980, pad=34;
-  const rows=[];
-  VF_WEEKS.forEach(function(w){ w.s.forEach(function(step,i){
-    const key=w.w+'_'+i, pr=proofs[key];
-    if(pr) rows.push({w:w.w,i:i+1,step:step,pr:pr,done:!!d[key]});
-  }); });
-  const photoH = photoImg ? 250 : 0;
-  const H = 210 + photoH + 46 + rows.length*54 + 96;
+  const W=1000, pad=36, inner=W-2*pad;
+  const mc=document.createElement('canvas'), mg=mc.getContext('2d');
+  mg.font='12px Consolas,monospace';
+  // 先算每周高度
+  const cardHs=VF_WEEKS.map(function(w){ return vfWeekCardH(w, proofs, d, mg, inner); });
+  const handH = 176 + (photoImg?216:0);
+  const weekGap=14;
+  const totalWeekH = cardHs.reduce(function(a,b){return a+b;},0) + weekGap*VF_WEEKS.length;
+  const footerH = 78;
+  const H = handH + totalWeekH + footerH;
+
   const c=document.createElement('canvas'), g=c.getContext('2d');
   c.width=W; c.height=H;
   g.fillStyle='#0f172a'; g.fillRect(0,0,W,H);
   g.fillStyle='#22d3ee'; g.fillRect(0,0,W,6);
-  g.fillStyle='#e2e8f0'; g.font='bold 25px "Microsoft YaHei",sans-serif';
-  g.fillText('IMU Web Demo · 每周任务验证证据', pad, 52);
-  g.fillStyle='#94a3b8'; g.font='14px Consolas,monospace';
-  g.fillText('生成时间：'+vfMsToLocal(s._ts)+'   来源：服务器真实 API（非人工编造）', pad, 80);
-  g.fillText('站点：/groups/huangyuting/   设备：ESP32-S3-EYE + Flask/VPS', pad, 104);
+  // 顶栏
+  g.fillStyle='#e2e8f0'; g.font='bold 24px "Microsoft YaHei",sans-serif';
+  g.fillText('IMU Web Demo · 每周任务验证证据（按 18 张任务卡归档）', pad, 50);
+  g.fillStyle='#94a3b8'; g.font='13px Consolas,monospace';
+  g.fillText('生成时间：'+vfMsToLocal(s._ts)+'   来源：服务器真实 API（非人工编造）   站点：/groups/huangyuting/', pad, 78);
   const imu=s.imu_data||{};
   const doneAll=Object.keys(d).filter(function(k){return d[k];}).length;
-  g.fillStyle='#34d399'; g.font='bold 17px "Microsoft YaHei",sans-serif';
-  g.fillText('总进度：'+doneAll+' 步已勾选 / 共 74 步    设备在线：'+imu.device_online+'    IMU 来源：'+(imu.source||'—'), pad, 140);
-  g.fillStyle='#64748b'; g.fillRect(pad,162,W-2*pad,1);
+  g.fillStyle='#34d399'; g.font='bold 16px "Microsoft YaHei",sans-serif';
+  g.fillText('总进度 '+doneAll+'/74 步    设备在线 '+imu.device_online+'    IMU来源 '+(imu.source||'—')
+    +'    图例：✅客观通过 ☑手动勾选 🔵环境快照 ⚠️未满足 ⬜需手动', pad, 106);
+  g.fillStyle='#64748b'; g.fillRect(pad,124,inner,1);
 
-  let y=190;
+  let y=140;
   if(photoImg){
-    g.fillStyle='#22d3ee'; g.font='bold 14px "Microsoft YaHei",sans-serif';
-    g.fillText('📷 最新抓拍照片（画廊首张，真实上传）：', pad, y+16);
-    // 等比缩放，最大宽 300、高 190
-    const mw=300, mh=190, ratio=Math.min(mw/photoImg.width, mh/photoImg.height, 1);
+    g.fillStyle='#22d3ee'; g.font='bold 13px "Microsoft YaHei",sans-serif';
+    g.fillText('📷 最新抓拍照片（画廊首张，服务器真实文件；用于 W2/W7/W8 抓拍类证据）：', pad, y+18);
+    const mw=280, mh=170, ratio=Math.min(mw/photoImg.width, mh/photoImg.height, 1);
     const dw=Math.round(photoImg.width*ratio), dh=Math.round(photoImg.height*ratio);
-    g.drawImage(photoImg, pad, y+28, dw, dh);
-    g.strokeStyle='#334155'; g.strokeRect(pad, y+28, dw, dh);
+    g.drawImage(photoImg, pad, y+30, dw, dh);
+    g.strokeStyle='#334155'; g.strokeRect(pad, y+30, dw, dh);
     g.fillStyle='#94a3b8'; g.font='12px Consolas,monospace';
-    g.fillText('文件名：'+latest.name, pad+dw+18, y+50);
-    g.fillText('采集/接收：'+latest.time_ms_str, pad+dw+18, y+72);
-    g.fillText('状态：'+latest.status+' · '+latest.size+' B', pad+dw+18, y+94);
-    if(latest.ai_label) g.fillText('AI：'+latest.ai_label+' '+(latest.ai_score||''), pad+dw+18, y+116);
-    g.fillText('来源：./photos/（服务器真实文件）', pad+dw+18, y+138);
-    g.fillStyle='#64748b'; g.fillRect(pad, y+photoH-6, W-2*pad,1);
-    y += photoH;
+    g.fillText('文件：'+(latest.name||''), pad+dw+18, y+52);
+    g.fillText('采集/接收：'+(latest.time_ms_str||''), pad+dw+18, y+76);
+    g.fillText('状态 '+latest.status+' · '+latest.size+' B · request_id '+(latest.request_id||'—'), pad+dw+18, y+100);
+    if(latest.ai_label) g.fillText('AI识别：'+latest.ai_label+' '+(latest.ai_score||''), pad+dw+18, y+124);
+    g.fillText('是否今天产生：'+(vfIsToday(latest.ts_ms)?'是（可作本次证据）':'否（历史照片，不算本次）'), pad+dw+18, y+148);
+    y += 216;
   }
-  g.fillStyle='#94a3b8'; g.font='13px Consolas,monospace';
-  g.fillText('客观检测明细（绿色=已勾选且有凭证 / 红色=当前状态未满足 / 黄色=需手动）：', pad, y+16);
-  y+=34;
-  rows.forEach(function(r){
-    const ok=r.pr.ok, color = r.done ? '#34d399' : (ok===false?'#f87171':'#fbbf24');
-    const mark = r.done?'✅':(ok===false?'⚠️':'✋');
-    g.fillStyle=color; g.font='bold 13px "Microsoft YaHei",sans-serif';
-    g.fillText(mark+' W'+r.w+'·步骤'+r.i+'  '+r.step.slice(0,42), pad, y+18);
-    g.fillStyle='#94a3b8'; g.font='12px Consolas,monospace';
-    g.fillText('   凭证['+vfMsToLocal(r.pr.ts)+']：'+r.pr.proof.slice(0,110), pad, y+38);
-    g.fillStyle='#1e293b'; g.fillRect(pad,y+47,W-2*pad,1);
-    y+=54;
+
+  // 每周卡片
+  VF_WEEKS.forEach(function(w, wi){
+    const ch=cardHs[wi];
+    const done=w.s.filter(function(_,i){return d[w.w+'_'+i];}).length;
+    // 卡片底
+    g.fillStyle='#111c30'; g.fillRect(pad, y, inner, ch-8);
+    g.strokeStyle=(done===w.s.length?'rgba(52,211,153,.5)':'rgba(148,163,184,.18)');
+    g.strokeRect(pad, y, inner, ch-8);
+    // 卡头色条
+    g.fillStyle=(done===w.s.length?'#34d399':'#22d3ee'); g.fillRect(pad, y, 4, ch-8);
+    g.fillStyle='#e2e8f0'; g.font='bold 15px "Microsoft YaHei",sans-serif';
+    g.fillText('第 '+w.w+' 周｜'+w.t, pad+16, y+22);
+    g.fillStyle=(done===w.s.length?'#34d399':'#94a3b8'); g.font='bold 12px Consolas,monospace';
+    g.fillText(done+'/'+w.s.length+' 步', pad+inner-70, y+22);
+    // 要证明什么
+    g.fillStyle='#7dd3fc'; g.font='12px "Microsoft YaHei",sans-serif';
+    vfWrapText(g,'🎯 要证明：'+(VF_GOALS[w.w]||''), inner-40).forEach(function(ln,li){
+      g.fillText(ln, pad+16, y+42+li*16);
+    });
+    let sy = y + 42 + Math.max(1,vfWrapText(g,'🎯 要证明：'+(VF_GOALS[w.w]||''), inner-40).length)*16 + 6;
+    // 步骤
+    w.s.forEach(function(step,i){
+      const pr=proofs[w.w+'_'+i], st=vfStatusOf(w,i,pr,d);
+      g.fillStyle=st.color; g.font='12px "Microsoft YaHei",sans-serif';
+      g.fillText(st.mark+' 步骤'+(i+1)+' '+step, pad+16, sy+14);
+      sy+=24;
+      if(pr){
+        g.fillStyle='#94a3b8'; g.font='11px Consolas,monospace';
+        g.fillText('   凭证['+vfMsToLocal(pr.ts)+']：'+pr.proof.slice(0,120), pad+16, sy+12);
+        sy+=18;
+        g.fillStyle='#64748b'; g.font='10.5px "Microsoft YaHei",sans-serif';
+        g.fillText('   判定依据：'+(pr.basis||'—').slice(0,120), pad+16, sy+12);
+        sy+=18;
+      }
+    });
+    if(w.note){
+      g.fillStyle='#fbbf24'; g.font='11px "Microsoft YaHei",sans-serif';
+      vfWrapText(g,w.note, inner-40).forEach(function(ln,li){ g.fillText(ln, pad+16, sy+14+li*15); });
+      sy += vfWrapText(g,w.note, inner-40).length*15 + 4;
+    }
+    // 截图清单
+    g.fillStyle='#94a3b8'; g.font='10.5px "Microsoft YaHei",sans-serif';
+    g.fillText('📎 本周截图位（另附现场照片贴 docs/evidence/week'+String(w.w).padStart(2,'0')+'_*.png）：', pad+16, sy+14);
+    g.fillStyle='#64748b';
+    g.fillText((VF_SHOTS[w.w]||'').slice(0,150), pad+16, sy+30);
+    y += ch;
   });
-  g.fillStyle='#64748b'; g.font='12px "Microsoft YaHei",sans-serif';
-  g.fillText('说明：本图由网页读取服务器 /api/* 真实返回值自动生成，照片来自画廊真实文件，可作为「数据来源 / 时间新鲜度 / 状态机 / 台账」的截图证据。', pad, H-52);
-  g.fillText('需人工操作（晃板、遮镜头、按键、同伴测试）的步骤请另附现场照片；视频非必需，git 可放小图但大视频建议只留本地。', pad, H-30);
-  try{
-    const a=document.createElement('a'); a.download='验证证据_'+new Date(s._ts).toISOString().slice(0,19).replace(/:/g,'-')+'.png';
-    a.href=c.toDataURL('image/png'); document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    showToast('ok','证据图已生成并下载（含真实照片+凭证）');
-  }catch(e){ showToast('err','生成失败：'+e.message); }
-  if(btn){ btn.disabled=false; btn.textContent='📸 导出截图证据（PNG）'; }
+
+  g.fillStyle='#64748b'; g.font='11px "Microsoft YaHei",sans-serif';
+  g.fillText('说明：本图由网页读取服务器 /api/* 真实返回值自动生成；✅仅用于"客观证据+新鲜状态"，🔵环境快照需你手动判断。', pad, H-46);
+  g.fillText('需动手的步骤（晃板/遮镜头/按键/同伴测试）请另拍现场照片，按 weekXX_说明.png 命名放进 docs/evidence/ 并在报告对应周插入图片链接。', pad, H-26);
+  return {dataUrl:c.toDataURL('image/png'), s:s, proofs:proofs, d:d};
 }
+// 生成 Markdown 片段——直接可贴进 final_acceptance_report.md 每周"证据粘贴区"
+function vfBuildMarkdown(ts){
+  const d=vfLoad(), lines=[];
+  lines.push('<!-- 由网页「导出证据」生成于 '+vfMsToLocal(ts)+'；把下面每周图片链接贴到对应周的「证据粘贴区」 -->');
+  VF_WEEKS.forEach(function(w){
+    const done=w.s.filter(function(_,i){return d[w.w+'_'+i];}).length;
+    const wk='week'+String(w.w).padStart(2,'0');
+    lines.push('### 第 '+w.w+' 周｜'+w.t+'（'+done+'/'+w.s.length+' 步）');
+    lines.push('![第'+w.w+'周验证证据](evidence/'+wk+'_验证证据.png)');
+    lines.push('> 截图清单：'+(VF_SHOTS[w.w]||''));
+    lines.push('');
+  });
+  return lines.join('\n');
+}
+async function vfExportEvidence(){
+  const btn=document.querySelector('.vf-action.ghost');
+  if(btn){ btn.disabled=true; btn.textContent='⏳ 生成中…'; }
+  try{
+    const r=await vfRenderEvidence();
+    const ts=r.s._ts;
+    // 1) 网页内嵌预览（可直接在本页查看、右键另存）
+    let box=$('vf_evidence_preview');
+    if(!box){
+      box=document.createElement('div'); box.id='vf_evidence_preview'; box.className='vf-evidence-preview';
+      box.innerHTML='<div class="vf-ev-head"><b>📄 生成的证据图（网页内预览）</b>'
+        +'<span><button class="vf-action" onclick="vfDownloadEvidence()">⬇️ 下载 PNG</button> '
+        +'<button class="vf-action ghost" onclick="vfCloseEvidence()">✕ 关闭</button></span></div>'
+        +'<img id="vf_evidence_img" alt="按周验证证据图">'
+        +'<div class="vf-ev-md"><div>📋 可贴进报告的 Markdown（点文本框全选复制）：</div>'
+        +'<textarea id="vf_evidence_md" readonly></textarea></div>';
+      $('vf_list').parentNode.appendChild(box);
+    }
+    box.style.display='block';
+    $('vf_evidence_img').src=r.dataUrl;
+    $('vf_evidence_md').value=vfBuildMarkdown(ts);
+    window.__vfEvidence={url:r.dataUrl, ts:ts};
+    // 2) 自动下载 PNG
+    vfDownloadEvidence();
+    box.scrollIntoView({behavior:'smooth', block:'start'});
+    showToast('ok','证据图已生成：网页内可预览，PNG 已下载，Markdown 可直接复制');
+  }catch(e){ showToast('err','生成失败：'+e.message); }
+  if(btn){ btn.disabled=false; btn.textContent='📸 导出证据图（网页预览+下载+报告片段）'; }
+}
+function vfDownloadEvidence(){
+  if(!window.__vfEvidence) return;
+  const a=document.createElement('a');
+  a.download='验证证据_'+new Date(window.__vfEvidence.ts).toISOString().slice(0,19).replace(/:/g,'-')+'.png';
+  a.href=window.__vfEvidence.url; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+}
+function vfCloseEvidence(){ const b=$('vf_evidence_preview'); if(b) b.style.display='none'; }
 function vfToggle(week, idx, el){
   const d = vfLoad(), k = week + '_' + idx;
   d[k] = el.checked ? 1 : 0; vfSave(d);
@@ -4310,10 +4525,15 @@ function renderChecklist(){
     w.s.forEach(function(step, i){
       const k = w.w + '_' + i, on = !!d[k], pr = proofs[k];
       let badge = '';
-      if (pr && pr.ok === true) badge = '<span class="vf-proof pass">✅ 自动通过</span>';
-      else if (pr && pr.ok === false) badge = '<span class="vf-proof fail">⚠️ 当前不满足</span>';
-      else if (pr && pr.ok === null) badge = '<span class="vf-proof manual">✋ 需手动</span>';
-      if (pr) badge += '<em class="vf-proof-line">🔎 '+esc(pr.proof)+'（'+vfMsToLocal(pr.ts)+'）</em>';
+      const st = vfStatusOf(w, i, pr, d);
+      if (pr && pr.level === 'snapshot') badge = '<span class="vf-proof wait">🔵 环境快照·不自动勾</span>';
+      else if (pr && pr.level === 'objective' && pr.ok === false) badge = '<span class="vf-proof fail">⚠️ 客观条件未满足</span>';
+      else if (pr && pr.level === 'objective' && pr.ok === true) badge = '<span class="vf-proof pass">✅ 客观通过</span>';
+      else badge = '<span class="vf-proof manual">✋ 需手动</span>';
+      if (pr){
+        badge += '<em class="vf-proof-line">🔎 '+esc(pr.proof)+'（'+vfMsToLocal(pr.ts)+'）</em>';
+        if (pr.basis) badge += '<em class="vf-proof-line basis">⚖️ 判定依据：'+esc(pr.basis)+'</em>';
+      }
       html += '<label class="vf-step' + (on?' done':'') + '"><input type="checkbox" ' + (on?'checked':'')
            + ' onchange="vfToggle(' + w.w + ',' + i + ',this)"><span><span class="vf-tag">步骤' + (i+1) + '</span>' + esc(step) + badge + '</span></label>';
     });
