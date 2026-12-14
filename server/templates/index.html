@@ -580,6 +580,7 @@ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
 .vf-reset{font-size:11px; padding:5px 11px; border-radius:7px; border:1px solid var(--line); background:transparent;
   color:var(--dim); cursor:pointer;}
 .vf-reset:hover{color:var(--red); border-color:var(--red);}
+.vf-week-export{font-size:11px; padding:5px 11px;}
 .vf-actions{display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;}
 .vf-action{padding:8px 13px; border-radius:8px; font-size:12px; font-weight:600; cursor:pointer;
   border:1px solid var(--cyan); color:var(--cyan); background:rgba(34,211,238,.08);}
@@ -961,11 +962,11 @@ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
   </div>
   <div class="vf-actions">
     <button class="vf-action" id="vf_autocheck_btn" onclick="vfAutoCheck()">🔍 客观检测并勾选</button>
-    <button class="vf-action ghost" onclick="vfExportEvidence()">📸 导出证据图（网页预览+下载+报告片段）</button>
+    <button class="vf-action ghost" id="vf_export_all_btn" onclick="vfExportEvidence('all')">📊 导出全部汇总（18周）</button>
   </div>
   <div id="vf_auto_sum" class="vf-auto-sum" style="display:none"></div>
   <div class="hint" style="margin-bottom:14px">
-    用法：<b>①先展开某一周按步骤操作</b>（晃板、抓拍、断网这些要你亲手做）。<b>②点「🔍 客观检测并勾选」</b>——系统读服务器真实数据，<b>只把"数据来源真实 + 状态新鲜/确有变化"的步骤自动勾</b>（如 source=device、刚收到的 IMU、今天的照片/识别、确实发生过的补传）；<b>接口能读到、默认状态、历史照片这类"环境快照"只给凭证、不自动勾</b>，因为它证明不了你做过——每条凭证下都写了判定依据。<b>③需手动的步骤自己勾</b>。<b>④点「📸 导出证据图」</b>——按 18 周生成卡片式长图，网页内直接预览 + 下载 PNG + 生成可贴进报告的 Markdown 片段。
+    用法：<b>①展开某一周→按步骤做→做完自己勾</b>。带 <b>✋自己勾</b> 的就是机器证明不了的步骤（晃板、按键、遮镜头、同伴测试、你打开看过某个面板）——<b>你亲手做完、确认无误后，点前面的方框打勾</b>，这就是"需手动"的意思。<b>②点「🔍 客观检测并勾选」</b>——系统读服务器真实数据，只把能客观证明的自动勾：✅已满足=自动勾了；<b>⏳还没做到=你今天还没做出这步（比如还没抓拍新照片），做完再点一次就自动勾</b>；🔵环境快照=只给凭证、不能证明你做过，自己判断再勾。每条凭证下都写了"判定依据"。<b>③一周做完，就在那一周卡片里点「📸 导出本周证据」</b>，只生成这一周的图（weekNN_验证证据.png），贴进报告对应周。<b>全部 18 周都做完后</b>，再点顶部「📊 导出全部汇总」生成一张总图。
     勾选状态与凭证存在你自己的浏览器里，刷新不丢；换浏览器/清缓存会重置。带 <b>⚠️ 待补验</b> 的是环境限制项，照文档如实标注即可。
   </div>
   <div id="vf_list"></div>
@@ -4257,23 +4258,25 @@ const VF_CHECKS = {
 // 关键：只有 level='objective' 且 ok=true 才自动勾；snapshot 只给凭证不勾。
 function vfRunChecks(s, proofs, doCheck){
   const d=vfLoad();
-  let autoPass=0, autoFail=0, snapshot=0, needManual=0, checked=0;
+  let autoPass=0, autoFail=0, snapshot=0, checked=0, total=0;
   VF_WEEKS.forEach(function(w){
     w.s.forEach(function(_,i){
+      total++;
       const key=w.w+'_'+i, fn=VF_CHECKS[key];
-      if(!fn) return;                       // 无检测器 = 需手动，不碰它的勾选状态
+      if(!fn) return;                       // 无检测器 = 纯手动，不碰它的勾选状态
       checked++;
       let r; try{ r=fn(s); }catch(e){ r={ok:null,level:'snapshot',proof:'检测异常:'+e.message,basis:'检测器异常'}; }
       const level = r.level || 'snapshot';
       proofs[key]={proof:r.proof, basis:r.basis||'', ts:s._ts, ok:r.ok, level:level};
       if(level==='objective' && r.ok===true){ if(doCheck) d[key]=1; autoPass++; }
       else if(level==='objective' && r.ok===false){ autoFail++; }
-      else if(level==='snapshot'){ snapshot++; }
-      else { needManual++; }
+      else { snapshot++; }                  // 环境快照 / objective但结果null → 都归"需自己判断"
     });
   });
   if(doCheck) vfSave(d);
-  return {checked:checked, autoPass:autoPass, autoFail:autoFail, snapshot:snapshot, needManual:needManual};
+  // needManual = 机器完全没有检测器的步骤（真正只能靠人做）
+  return {total:total, checked:checked, autoPass:autoPass, autoFail:autoFail,
+          snapshot:snapshot, needManual:total-checked};
 }
 async function vfAutoCheck(){
   const btn=$('vf_autocheck_btn'); if(btn){ btn.disabled=true; btn.textContent='⏳ 正在读取服务器数据…'; }
@@ -4284,16 +4287,19 @@ async function vfAutoCheck(){
   renderChecklist();
   const sum=$('vf_auto_sum');
   if(sum){ sum.style.display='block';
-    sum.innerHTML='<b>🔍 客观检测完成</b>（'+vfMsToLocal(s._ts)+'）：核对 '+r.checked+' 步 — '
-      +'<span style="color:var(--green)">✅ 客观证据自动勾 '+r.autoPass+'</span> · '
-      +'<span style="color:var(--red)">⚠️ 客观条件未满足 '+r.autoFail+'</span> · '
+    sum.innerHTML='<b>🔍 客观检测完成</b>（'+vfMsToLocal(s._ts)+'）：全清单共 '+r.total+' 步，其中 '+r.checked+' 步有客观数据可核对 — '
+      +'<span style="color:var(--green)">✅ 已满足·自动勾 '+r.autoPass+'</span> · '
+      +'<span style="color:#fbbf24">⏳ 还没做到 '+r.autoFail+'</span> · '
       +'<span style="color:#38bdf8">🔵 环境快照 '+r.snapshot+'</span> · '
-      +'<span style="color:#fbbf24">✋ 需手动 '+r.needManual+'</span>。'
-      +'<br><b>判定规则</b>：只有「数据来源真实 + 状态新鲜/确有变化」才自动勾（如 source=device、数据是刚收到的、今天的照片/识别、确实发生过的补传）；'
-      +'<b>环境快照</b>（接口能读到、默认状态、历史数据）<b>只给凭证、不自动勾</b>——因为它证明不了"你做过这一步"。'
-      +'红色≠失败，只是此刻还没做出该状态。每条凭证下方都写了"判定依据"，点开本周就能看到。'; }
+      +'<span style="color:var(--dim)">✋ 只能靠你手动 '+r.needManual+'</span>。'
+      +'<br><b>这些颜色是什么意思</b>：'
+      +'<b style="color:var(--green)">✅已满足</b>=系统查到真实证据，已自动替你打勾；'
+      +'<b style="color:#fbbf24">⏳还没做到</b>=系统查了，但你今天还没做出这一步（如今天还没抓拍新照片），<b>按步骤做完后再点一次检测就会自动勾</b>；'
+      +'<b style="color:#38bdf8">🔵环境快照</b>=只能读到接口当前值、证明不了你做过，需你自己判断后勾；'
+      +'<b>✋只能靠你手动</b>=机器完全判不了（晃板/按键/遮镜头/同伴测试），你亲手做完自己勾。'
+      +'每条凭证下方都写了"判定依据"，点开本周就能看到。'; }
   if(btn){ btn.disabled=false; btn.textContent='🔍 客观检测并勾选（重新检测）'; }
-  showToast('ok','客观检测完成：自动勾 '+r.autoPass+' 步，'+r.autoFail+' 步待操作');
+  showToast('ok','客观检测完成：自动勾 '+r.autoPass+' 步，'+r.autoFail+' 步还没做到');
 }
 
 // 加载一张照片为 Image（同源 ./photos/，带登录态），失败返回 null
@@ -4318,9 +4324,9 @@ function vfStatusOf(w, i, pr, d){
   const key=w.w+'_'+i, done=!!d[key];
   if(done && pr && pr.level==='objective') return {mark:'✅', color:'#34d399', label:'客观通过'};
   if(done) return {mark:'☑', color:'#7dd3fc', label:'已手动勾选'};
-  if(pr && pr.level==='snapshot') return {mark:'🔵', color:'#38bdf8', label:'环境快照(需手动)'};
-  if(pr && pr.level==='objective' && pr.ok===false) return {mark:'⚠️', color:'#f87171', label:'客观条件未满足'};
-  return {mark:'⬜', color:'#94a3b8', label:'需手动'};
+  if(pr && pr.level==='snapshot') return {mark:'🔵', color:'#38bdf8', label:'环境快照(自己勾)'};
+  if(pr && pr.level==='objective' && pr.ok===false) return {mark:'⏳', color:'#fbbf24', label:'还没做到'};
+  return {mark:'⬜', color:'#94a3b8', label:'自己勾'};
 }
 // 计算某周卡片高度
 function vfWeekCardH(w, proofs, d, g, inner){
@@ -4334,11 +4340,14 @@ function vfWeekCardH(w, proofs, d, g, inner){
   h += 34; // 截图清单区
   return h + 22;
 }
-async function vfRenderEvidence(){
+async function vfRenderEvidence(week){
   try{ VF_SNAPSHOT=await vfFetchAll(); }catch(_){ VF_SNAPSHOT={_ts:Date.now()}; }
   const s=VF_SNAPSHOT, proofs=vfProofLoad(), d=vfLoad();
   vfRunChecks(s, proofs, false);
   vfProofSave(proofs);
+  // week 为数字 → 只渲染这一周；否则渲染全部 18 周
+  const single = (typeof week==='number');
+  const weeks = single ? VF_WEEKS.filter(function(w){return w.w===week;}) : VF_WEEKS;
   const ps=(s.photos||{}).photos||[];
   const latest=ps.filter(function(p){return p.status==='stored'&&p.name;}).slice(0,1)[0]||null;
   let photoImg=null;
@@ -4348,10 +4357,10 @@ async function vfRenderEvidence(){
   const mc=document.createElement('canvas'), mg=mc.getContext('2d');
   mg.font='12px Consolas,monospace';
   // 先算每周高度
-  const cardHs=VF_WEEKS.map(function(w){ return vfWeekCardH(w, proofs, d, mg, inner); });
+  const cardHs=weeks.map(function(w){ return vfWeekCardH(w, proofs, d, mg, inner); });
   const handH = 176 + (photoImg?216:0);
   const weekGap=14;
-  const totalWeekH = cardHs.reduce(function(a,b){return a+b;},0) + weekGap*VF_WEEKS.length;
+  const totalWeekH = cardHs.reduce(function(a,b){return a+b;},0) + weekGap*weeks.length;
   const footerH = 78;
   const H = handH + totalWeekH + footerH;
 
@@ -4361,20 +4370,25 @@ async function vfRenderEvidence(){
   g.fillStyle='#22d3ee'; g.fillRect(0,0,W,6);
   // 顶栏
   g.fillStyle='#e2e8f0'; g.font='bold 24px "Microsoft YaHei",sans-serif';
-  g.fillText('IMU Web Demo · 每周任务验证证据（按 18 张任务卡归档）', pad, 50);
+  const title = single ? ('第 '+week+' 周验证证据｜'+(weeks[0]?weeks[0].t:'')) : 'IMU Web Demo · 每周任务验证证据（按 18 张任务卡归档）';
+  g.fillText(title, pad, 50);
   g.fillStyle='#94a3b8'; g.font='13px Consolas,monospace';
   g.fillText('生成时间：'+vfMsToLocal(s._ts)+'   来源：服务器真实 API（非人工编造）   站点：/groups/huangyuting/', pad, 78);
   const imu=s.imu_data||{};
   const doneAll=Object.keys(d).filter(function(k){return d[k];}).length;
+  const wDone = single && weeks[0] ? weeks[0].s.filter(function(_,i){return d[week+'_'+i];}).length : 0;
+  const progressLine = single
+    ? ('本周进度 '+wDone+'/'+weeks[0].s.length+' 步')
+    : ('总进度 '+doneAll+'/74 步');
   g.fillStyle='#34d399'; g.font='bold 16px "Microsoft YaHei",sans-serif';
-  g.fillText('总进度 '+doneAll+'/74 步    设备在线 '+imu.device_online+'    IMU来源 '+(imu.source||'—')
-    +'    图例：✅客观通过 ☑手动勾选 🔵环境快照 ⚠️未满足 ⬜需手动', pad, 106);
+  g.fillText(progressLine+'    设备在线 '+imu.device_online+'    IMU来源 '+(imu.source||'—')
+    +'    图例：✅客观通过 ☑手动勾选 🔵环境快照 ⏳还没做到 ⬜自己勾', pad, 106);
   g.fillStyle='#64748b'; g.fillRect(pad,124,inner,1);
 
   let y=140;
   if(photoImg){
     g.fillStyle='#22d3ee'; g.font='bold 13px "Microsoft YaHei",sans-serif';
-    g.fillText('📷 最新抓拍照片（画廊首张，服务器真实文件；用于 W2/W7/W8 抓拍类证据）：', pad, y+18);
+    g.fillText('📷 最新抓拍照片（画廊首张，服务器真实文件；'+(single?'本周若涉及抓拍/识别可作配图':'用于 W2/W7/W8 抓拍类证据')+'）：', pad, y+18);
     const mw=280, mh=170, ratio=Math.min(mw/photoImg.width, mh/photoImg.height, 1);
     const dw=Math.round(photoImg.width*ratio), dh=Math.round(photoImg.height*ratio);
     g.drawImage(photoImg, pad, y+30, dw, dh);
@@ -4389,7 +4403,7 @@ async function vfRenderEvidence(){
   }
 
   // 每周卡片
-  VF_WEEKS.forEach(function(w, wi){
+  weeks.forEach(function(w, wi){
     const ch=cardHs[wi];
     const done=w.s.filter(function(_,i){return d[w.w+'_'+i];}).length;
     // 卡片底
@@ -4437,15 +4451,18 @@ async function vfRenderEvidence(){
   });
 
   g.fillStyle='#64748b'; g.font='11px "Microsoft YaHei",sans-serif';
-  g.fillText('说明：本图由网页读取服务器 /api/* 真实返回值自动生成；✅仅用于"客观证据+新鲜状态"，🔵环境快照需你手动判断。', pad, H-46);
+  g.fillText('说明：本图由网页读取服务器 /api/* 真实返回值自动生成；✅仅用于"客观证据+新鲜状态"，🔵环境快照需你自己判断后勾。', pad, H-46);
   g.fillText('需动手的步骤（晃板/遮镜头/按键/同伴测试）请另拍现场照片，按 weekXX_说明.png 命名放进 docs/evidence/ 并在报告对应周插入图片链接。', pad, H-26);
-  return {dataUrl:c.toDataURL('image/png'), s:s, proofs:proofs, d:d};
+  return {dataUrl:c.toDataURL('image/png'), s:s, proofs:proofs, d:d, week:week, single:single};
 }
 // 生成 Markdown 片段——直接可贴进 final_acceptance_report.md 每周"证据粘贴区"
-function vfBuildMarkdown(ts){
+// week 为数字 → 只生成这一周；否则生成全部 18 周
+function vfBuildMarkdown(ts, week){
   const d=vfLoad(), lines=[];
-  lines.push('<!-- 由网页「导出证据」生成于 '+vfMsToLocal(ts)+'；把下面每周图片链接贴到对应周的「证据粘贴区」 -->');
-  VF_WEEKS.forEach(function(w){
+  const single=(typeof week==='number');
+  const weeks = single ? VF_WEEKS.filter(function(w){return w.w===week;}) : VF_WEEKS;
+  lines.push('<!-- 由网页「导出证据」生成于 '+vfMsToLocal(ts)+'；'+(single?'把下面图片链接贴到第'+week+'周的「证据粘贴区」':'把下面每周图片链接贴到对应周的「证据粘贴区」')+' -->');
+  weeks.forEach(function(w){
     const done=w.s.filter(function(_,i){return d[w.w+'_'+i];}).length;
     const wk='week'+String(w.w).padStart(2,'0');
     lines.push('### 第 '+w.w+' 周｜'+w.t+'（'+done+'/'+w.s.length+' 步）');
@@ -4455,40 +4472,64 @@ function vfBuildMarkdown(ts){
   });
   return lines.join('\n');
 }
-async function vfExportEvidence(){
-  const btn=document.querySelector('.vf-action.ghost');
+// mode: 'week'=单周导出(必须配 week 数字) / 'all'=全部汇总
+async function vfExportEvidence(mode, week){
+  const single = (mode==='week' && typeof week==='number');
+  // 完成度门槛：全部汇总图建议 18 周都做完再导；未做完先确认
+  if(!single){
+    const d=vfLoad();
+    const undone=VF_WEEKS.filter(function(w){ return w.s.some(function(_,i){ return !d[w.w+'_'+i]; }); });
+    if(undone.length){
+      const list=undone.map(function(w){return 'W'+w.w;}).join('、');
+      if(!confirm('还有 '+undone.length+' 周没做完（'+list+'）。\n\n建议做法：一周做完后点那一周的「导出本周证据」，只生成该周图片贴进报告；\n等 18 周全部做完，再导出这张「全部汇总图」。\n\n现在仍要导出汇总图吗？（未做完的周会显示为未完成）')) return;
+    }
+  }
+  const btn = single ? document.querySelector('#vf_w'+week+' .vf-week-export') : document.querySelector('#vf_export_all_btn');
+  const oldTxt = btn ? btn.textContent : '';
   if(btn){ btn.disabled=true; btn.textContent='⏳ 生成中…'; }
   try{
-    const r=await vfRenderEvidence();
+    const r=await vfRenderEvidence(single?week:undefined);
     const ts=r.s._ts;
     // 1) 网页内嵌预览（可直接在本页查看、右键另存）
     let box=$('vf_evidence_preview');
     if(!box){
       box=document.createElement('div'); box.id='vf_evidence_preview'; box.className='vf-evidence-preview';
-      box.innerHTML='<div class="vf-ev-head"><b>📄 生成的证据图（网页内预览）</b>'
+      box.innerHTML='<div class="vf-ev-head"><b id="vf_evidence_title">📄 生成的证据图（网页内预览）</b>'
         +'<span><button class="vf-action" onclick="vfDownloadEvidence()">⬇️ 下载 PNG</button> '
         +'<button class="vf-action ghost" onclick="vfCloseEvidence()">✕ 关闭</button></span></div>'
         +'<img id="vf_evidence_img" alt="按周验证证据图">'
-        +'<div class="vf-ev-md"><div>📋 可贴进报告的 Markdown（点文本框全选复制）：</div>'
+        +'<div class="vf-ev-md"><div id="vf_evidence_md_label">📋 可贴进报告的 Markdown（点文本框全选复制）：</div>'
         +'<textarea id="vf_evidence_md" readonly></textarea></div>';
       $('vf_list').parentNode.appendChild(box);
     }
     box.style.display='block';
     $('vf_evidence_img').src=r.dataUrl;
-    $('vf_evidence_md').value=vfBuildMarkdown(ts);
-    window.__vfEvidence={url:r.dataUrl, ts:ts};
+    $('vf_evidence_md').value=vfBuildMarkdown(ts, single?week:undefined);
+    window.__vfEvidence={url:r.dataUrl, ts:ts, week:single?week:null};
+    if($('vf_evidence_title')) $('vf_evidence_title').textContent = single
+      ? ('📄 第 '+week+' 周证据图（week'+String(week).padStart(2,'0')+'_验证证据.png）')
+      : '📄 全部 18 周汇总证据图（网页内预览）';
+    if($('vf_evidence_md_label')) $('vf_evidence_md_label').textContent = single
+      ? ('📋 第 '+week+' 周的 Markdown 片段——贴进报告第'+week+'周「证据粘贴区」：')
+      : '📋 可贴进报告的 Markdown（点文本框全选复制）：';
     // 2) 自动下载 PNG
     vfDownloadEvidence();
     box.scrollIntoView({behavior:'smooth', block:'start'});
-    showToast('ok','证据图已生成：网页内可预览，PNG 已下载，Markdown 可直接复制');
+    showToast('ok', single
+      ? ('第 '+week+' 周证据图已生成：网页预览 + PNG 下载 + 本周 Markdown')
+      : '全部汇总图已生成：网页预览 + PNG 下载 + Markdown');
   }catch(e){ showToast('err','生成失败：'+e.message); }
-  if(btn){ btn.disabled=false; btn.textContent='📸 导出证据图（网页预览+下载+报告片段）'; }
+  if(btn){ btn.disabled=false; btn.textContent=oldTxt; }
 }
 function vfDownloadEvidence(){
   if(!window.__vfEvidence) return;
+  const ev=window.__vfEvidence;
   const a=document.createElement('a');
-  a.download='验证证据_'+new Date(window.__vfEvidence.ts).toISOString().slice(0,19).replace(/:/g,'-')+'.png';
-  a.href=window.__vfEvidence.url; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  const stamp=new Date(ev.ts).toISOString().slice(0,19).replace(/:/g,'-');
+  a.download = (ev.week!=null)
+    ? ('week'+String(ev.week).padStart(2,'0')+'_验证证据.png')
+    : ('验证证据_全部18周_'+stamp+'.png');
+  a.href=ev.url; document.body.appendChild(a); a.click(); document.body.removeChild(a);
 }
 function vfCloseEvidence(){ const b=$('vf_evidence_preview'); if(b) b.style.display='none'; }
 function vfToggle(week, idx, el){
@@ -4526,10 +4567,10 @@ function renderChecklist(){
       const k = w.w + '_' + i, on = !!d[k], pr = proofs[k];
       let badge = '';
       const st = vfStatusOf(w, i, pr, d);
-      if (pr && pr.level === 'snapshot') badge = '<span class="vf-proof wait">🔵 环境快照·不自动勾</span>';
-      else if (pr && pr.level === 'objective' && pr.ok === false) badge = '<span class="vf-proof fail">⚠️ 客观条件未满足</span>';
+      if (pr && pr.level === 'snapshot') badge = '<span class="vf-proof wait">🔵 环境快照·自己勾</span>';
+      else if (pr && pr.level === 'objective' && pr.ok === false) badge = '<span class="vf-proof fail">⏳ 还没做到</span>';
       else if (pr && pr.level === 'objective' && pr.ok === true) badge = '<span class="vf-proof pass">✅ 客观通过</span>';
-      else badge = '<span class="vf-proof manual">✋ 需手动</span>';
+      else badge = '<span class="vf-proof manual">✋ 自己勾</span>';
       if (pr){
         badge += '<em class="vf-proof-line">🔎 '+esc(pr.proof)+'（'+vfMsToLocal(pr.ts)+'）</em>';
         if (pr.basis) badge += '<em class="vf-proof-line basis">⚖️ 判定依据：'+esc(pr.basis)+'</em>';
@@ -4538,7 +4579,10 @@ function renderChecklist(){
            + ' onchange="vfToggle(' + w.w + ',' + i + ',this)"><span><span class="vf-tag">步骤' + (i+1) + '</span>' + esc(step) + badge + '</span></label>';
     });
     if (w.note) html += '<div class="vf-note">' + esc(w.note) + '</div>';
-    html += '<div class="vf-tools"><button class="vf-reset" onclick="vfGoto(\'' + w.v + '\')">→ 去对应面板操作</button></div>';
+    html += '<div class="vf-tools">'
+         + '<button class="vf-reset" onclick="vfGoto(\'' + w.v + '\')">→ 去对应面板操作</button>'
+         + '<button class="vf-action ghost vf-week-export" onclick="vfExportEvidence(\'week\',' + w.w + ')">📸 导出本周证据</button>'
+         + '</div>';
     html += '</div></div>';
   });
   box.innerHTML = html;
