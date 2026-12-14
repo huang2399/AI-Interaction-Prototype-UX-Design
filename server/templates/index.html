@@ -610,6 +610,21 @@ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
 .vf-ev-md{margin-top:14px; font-size:11.5px; color:var(--dim);}
 .vf-ev-md textarea{display:block; width:100%; min-height:200px; margin-top:7px; padding:10px 12px; border-radius:8px;
   border:1px solid var(--line); background:#0b1220; color:#cbd5e1; font:11.5px/1.6 Consolas,monospace; resize:vertical;}
+/* ---- 证据档案柜 ---- */
+.vf-vault{margin-bottom:14px; padding:10px 12px; border:1px dashed rgba(52,211,153,.35); border-radius:9px; background:rgba(52,211,153,.04);}
+.vf-vault-head{display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;
+  font-size:12px; color:var(--green); font-weight:600; margin-bottom:9px;}
+.vf-vault-grid{display:flex; gap:9px; flex-wrap:wrap;}
+.vf-vault-empty{font-size:11px; color:var(--dim); padding:6px 2px;}
+.vf-vault-item{width:120px; border:1px solid var(--line); border-radius:8px; overflow:hidden; cursor:pointer;
+  background:#0b1220; transition:border-color .15s, transform .15s;}
+.vf-vault-item:hover{border-color:var(--cyan); transform:translateY(-2px);}
+.vf-vault-item.active{border-color:var(--green); box-shadow:0 0 0 1px var(--green);}
+.vf-vault-item img{display:block; width:100%; height:72px; object-fit:cover; object-position:top; background:#0f172a;}
+.vf-vault-noimg{display:block; width:100%; height:72px; line-height:72px; text-align:center; font-size:22px; color:var(--dim); background:#0f172a;}
+.vf-vault-cap{padding:5px 6px; font-size:10px; line-height:1.4;}
+.vf-vault-cap b{display:block; color:var(--txt); font-size:10.5px;}
+.vf-vault-cap span{display:block; color:var(--dim); font-family:Consolas,monospace; font-size:9px;}
 @media (max-width:900px){ .vf-body{padding-left:16px;} }
 </style>
 </head>
@@ -4134,8 +4149,34 @@ const VF_SHOTS = {
   17:'test_run.py 输出 / operation.log / 修改前后对照',
   18:'正常任务整页 / 失败任务整页 / 未完成能力清单'
 };
+// 每周"三处对照"的 API 原始记录来源：从快照真实字段里取关键值画进证据图（不编造）
+// 格式：函数名(snapshot) → 若干 [标签, 值] 行
+const VF_API_SOURCE = {
+  1:function(s){const i=s.imu_data||{},l=i.latest||{};return [['api/imu_data.source',i.source],['api/imu_data.device_online',i.device_online],['latest.received_at',l.received_at],['latest.ax/ay/az',[l.ax,l.ay,l.az].join(' / ')]];},
+  2:function(s){const p=(s.photos||{}).photos||[],x=p[0]||{};return [['api/status.status',(s.status||{}).status],['api/photos 台账条数',p.length],['最新 request_id',x.request_id],['最新 time_ms_str',x.time_ms_str]];},
+  3:function(s){const n=s['network/status']||{};return [['api/network/status.online',n.online],['.offline',n.offline],['.pending_count',n.pending_count],['.counters',JSON.stringify(n.counters||{})]];},
+  4:function(s){const h=s['chat/health']||{};return [['api/chat/health.llm_configured',h.llm_configured],['.model',h.model],['.endpoint',h.endpoint]];},
+  5:function(s){const h=s['chat/health']||{};return [['api/chat/health.model',h.model],['.endpoint',h.endpoint],['llm_configured',h.llm_configured]];},
+  6:function(s){const h=s['chat/health']||{};return [['api/chat/health.endpoint',h.endpoint],['.model',h.model]];},
+  7:function(s){const p=(s.photos||{}).photos||[],x=p[0]||{};return [['api/photos 条数',p.length],['首张 request_id',x.request_id],['首张 status',x.status],['首张 ts_ms',x.ts_ms]];},
+  8:function(s){const p=(s.photos||{}).photos||[],x=p.filter(function(q){return q.ai_label;})[0]||{};return [['ai_label',x.ai_label],['ai_score',x.ai_score],['ai_engine',x.ai_engine],['ai_backend',x.ai_backend]];},
+  9:function(s){const p=s.preferences||{};return [['api/preferences.preference',p.preference],['.default_preference',p.default_preference],['.config_version',p.config_version]];},
+  10:function(s){const o=s.observation||{},ph=o.photo||{};return [['api/observation.collected_at',ph.collected_at],['.received_at',ph.received_at],['.displayed_at',ph.displayed_at],['.skew_ms',ph.skew_ms]];},
+  11:function(s){const o=s.observation||{};return [['api/observation 字段',Object.keys(o).join(', ')],['location.fix',(o.location||{}).fix],['规则版本',o.rule_version||o.version]];},
+  12:function(s){const p=s.preferences||{};return [['api/preferences.config_version',p.config_version],['.preference',p.preference],['history 条数',Array.isArray(p.history)?p.history.length:'—']];},
+  13:function(s){const i=s.imu_data||{},n=s['network/status']||{};return [['imu_data.source',i.source],['network.mode',n.mode],['chat/health',(s['chat/health']||{}).llm_configured]];},
+  14:function(s){const n=s['network/status']||{};return [['api/network/status.mode',n.mode],['.pending_count',n.pending_count],['.counters',JSON.stringify(n.counters||{})],['.event_count',n.event_count]];},
+  15:function(s){const n=s['network/status']||{};return [['.pending_count',n.pending_count],['.event_count',n.event_count],['.counters',JSON.stringify(n.counters||{})]];},
+  16:function(s){const i=s.imu_data||{};return [['imu_data.source',i.source],['device_online',i.device_online],['history 点数',(i.history||[]).length]];},
+  17:function(s){const i=s.imu_data||{};return [['imu_data.source',i.source],['age_sec',i.age_sec],['imu_state',JSON.stringify(i.imu_state||{})]];},
+  18:function(s){const i=s.imu_data||{},n=s['network/status']||{};return [['imu_data.source',i.source],['network.mode',n.mode],['device_online',i.device_online]];}
+};
 const VF_KEY = 'imu_weekly_checklist_v1';
 const VF_PROOF_KEY = 'imu_weekly_proof_v1';
+// 证据档案柜：每导出一周就存一份，按周索引，绝不被下一周覆盖
+const VF_VAULT_KEY = 'imu_evidence_vault_v1';
+function vfVaultLoad(){ try { return JSON.parse(localStorage.getItem(VF_VAULT_KEY)) || {}; } catch(_){ return {}; } }
+function vfVaultSave(v){ try { localStorage.setItem(VF_VAULT_KEY, JSON.stringify(v)); return true; } catch(_){ return false; } }
 function vfLoad(){ try { return JSON.parse(localStorage.getItem(VF_KEY)) || {}; } catch(_){ return {}; } }
 function vfSave(d){ try { localStorage.setItem(VF_KEY, JSON.stringify(d)); } catch(_){} }
 function vfProofLoad(){ try { return JSON.parse(localStorage.getItem(VF_PROOF_KEY)) || {}; } catch(_){ return {}; } }
@@ -4145,12 +4186,16 @@ function vfProofSave(d){ try { localStorage.setItem(VF_PROOF_KEY, JSON.stringify
 // 设计原则：只自动勾选「有客观 API 证据」的步骤；需要动手操作/主观判断的步骤一律留空并标"需手动"。
 let VF_SNAPSHOT = null;
 async function vfFetchAll(){
-  const paths = ['./api/imu_data','./api/status','./api/photos','./api/preferences',
-                 './api/network/status','./api/observation','./api/chat/health'];
+  // 用完整 key，避免 api/status 与 api/network/status 都被映射成 'status' 互相覆盖
+  const paths = {
+    './api/imu_data':'imu_data', './api/status':'status', './api/photos':'photos',
+    './api/preferences':'preferences', './api/network/status':'network/status',
+    './api/observation':'observation', './api/chat/health':'chat/health'
+  };
   const out = {};
-  await Promise.all(paths.map(function(p){
+  await Promise.all(Object.keys(paths).map(function(p){
     return fetch(p).then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; })
-      .then(function(d){ out[p.split('/').pop().split('?')[0]] = d; });
+      .then(function(d){ out[paths[p]] = d; });
   }));
   out._ts = Date.now();
   return out;
@@ -4328,17 +4373,23 @@ function vfStatusOf(w, i, pr, d){
   if(pr && pr.level==='objective' && pr.ok===false) return {mark:'⏳', color:'#fbbf24', label:'还没做到'};
   return {mark:'⬜', color:'#94a3b8', label:'自己勾'};
 }
-// 计算某周卡片高度
-function vfWeekCardH(w, proofs, d, g, inner){
+// 计算某周卡片高度（含三处对照区）
+function vfWeekCardH(w, proofs, d, g, inner, s, photoCount){
   let h = 70; // 卡头 + 要证明
+  // 三处对照区：标题 + 照片行(有照片) + API原始记录(按字段数) + 网页面板说明
+  h += 26; // "三处对照"标题
+  const apiRows = (VF_API_SOURCE[w.w] ? VF_API_SOURCE[w.w](s||{}) : []).length;
+  h += 18 + apiRows*17;              // 原始记录块
+  if(photoCount) h += 150;           // 照片缩略图行
+  h += 18;                           // 网页面板说明行
   w.s.forEach(function(step,i){
     const pr=proofs[w.w+'_'+i];
     h += 26; // 步骤行
-    if(pr){ h += 20; } // 凭证行
+    if(pr){ h += 18; } // 凭证行
   });
   if(w.note) h += 44;
-  h += 34; // 截图清单区
-  return h + 22;
+  h += 60; // 现场照片待贴框 + 截图清单
+  return h + 24;
 }
 async function vfRenderEvidence(week){
   try{ VF_SNAPSHOT=await vfFetchAll(); }catch(_){ VF_SNAPSHOT={_ts:Date.now()}; }
@@ -4349,15 +4400,20 @@ async function vfRenderEvidence(week){
   const single = (typeof week==='number');
   const weeks = single ? VF_WEEKS.filter(function(w){return w.w===week;}) : VF_WEEKS;
   const ps=(s.photos||{}).photos||[];
-  const latest=ps.filter(function(p){return p.status==='stored'&&p.name;}).slice(0,1)[0]||null;
+  const stored=ps.filter(function(p){return p.status==='stored'&&p.name;});
+  const latest=stored.slice(0,1)[0]||null;
   let photoImg=null;
   if(latest) photoImg=await vfLoadImage('./photos/'+encodeURIComponent(latest.name));
+  // 预加载今天的前 3 张真实照片（用于抓拍/识别类周的"现场照片"栏）
+  const todayPhotos=stored.filter(function(p){return vfIsToday(p.ts_ms);}).slice(0,3);
+  const todayImgs=await Promise.all(todayPhotos.map(function(p){return vfLoadImage('./photos/'+encodeURIComponent(p.name));}));
 
   const W=1000, pad=36, inner=W-2*pad;
   const mc=document.createElement('canvas'), mg=mc.getContext('2d');
   mg.font='12px Consolas,monospace';
-  // 先算每周高度
-  const cardHs=weeks.map(function(w){ return vfWeekCardH(w, proofs, d, mg, inner); });
+  // 先算每周高度：本周是否显示真实照片
+  const photoWeek=function(w){ return (w.w===2||w.w===7||w.w===8) && todayPhotos.length>0; };
+  const cardHs=weeks.map(function(w){ return vfWeekCardH(w, proofs, d, mg, inner, s, photoWeek(w)?todayPhotos.length:0); });
   const handH = 176 + (photoImg?216:0);
   const weekGap=14;
   const totalWeekH = cardHs.reduce(function(a,b){return a+b;},0) + weekGap*weeks.length;
@@ -4406,11 +4462,11 @@ async function vfRenderEvidence(week){
   weeks.forEach(function(w, wi){
     const ch=cardHs[wi];
     const done=w.s.filter(function(_,i){return d[w.w+'_'+i];}).length;
+    const showPhoto=photoWeek(w);
     // 卡片底
     g.fillStyle='#111c30'; g.fillRect(pad, y, inner, ch-8);
     g.strokeStyle=(done===w.s.length?'rgba(52,211,153,.5)':'rgba(148,163,184,.18)');
     g.strokeRect(pad, y, inner, ch-8);
-    // 卡头色条
     g.fillStyle=(done===w.s.length?'#34d399':'#22d3ee'); g.fillRect(pad, y, 4, ch-8);
     g.fillStyle='#e2e8f0'; g.font='bold 15px "Microsoft YaHei",sans-serif';
     g.fillText('第 '+w.w+' 周｜'+w.t, pad+16, y+22);
@@ -4418,10 +4474,56 @@ async function vfRenderEvidence(week){
     g.fillText(done+'/'+w.s.length+' 步', pad+inner-70, y+22);
     // 要证明什么
     g.fillStyle='#7dd3fc'; g.font='12px "Microsoft YaHei",sans-serif';
-    vfWrapText(g,'🎯 要证明：'+(VF_GOALS[w.w]||''), inner-40).forEach(function(ln,li){
-      g.fillText(ln, pad+16, y+42+li*16);
+    const goalLines=vfWrapText(g,'🎯 要证明：'+(VF_GOALS[w.w]||''), inner-40);
+    goalLines.forEach(function(ln,li){ g.fillText(ln, pad+16, y+42+li*16); });
+    let sy = y + 42 + Math.max(1,goalLines.length)*16 + 8;
+
+    // ============ 三处对照区（证据要互相对得上）============
+    g.fillStyle='#22d3ee'; g.font='bold 12px "Microsoft YaHei",sans-serif';
+    g.fillText('🔺 三处对照（开发板现场 / API 原始记录 / 网页面板，三处要对得上）：', pad+16, sy+12);
+    sy+=26;
+    // ① 现场照片栏：抓拍/识别周放真实照片，其他周画"待贴现场照片"虚框
+    g.fillStyle='#94a3b8'; g.font='11px "Microsoft YaHei",sans-serif';
+    g.fillText('① 📷 开发板/现场照片：', pad+16, sy+12);
+    sy+=18;
+    if(showPhoto){
+      let px=pad+16;
+      todayPhotos.forEach(function(p,pi){
+        const im=todayImgs[pi];
+        const tw=190, th=116;
+        if(im){ const ratio=Math.min(tw/im.width,th/im.height,1); const dw=Math.round(im.width*ratio),dh=Math.round(im.height*ratio);
+          g.drawImage(im, px, sy, dw, dh); g.strokeStyle='#334155'; g.strokeRect(px,sy,dw,dh); }
+        else { g.strokeStyle='#334155'; g.setLineDash([4,3]); g.strokeRect(px,sy,tw,th); g.setLineDash([]); }
+        g.fillStyle='#64748b'; g.font='9.5px Consolas,monospace';
+        g.fillText((p.name||'').slice(0,26), px, sy+th+12);
+        px+=tw+12;
+      });
+      sy+=150;
+    } else {
+      // 虚框"待贴现场照片"——明确告诉用户这里要贴什么
+      const bx=pad+16, bw=inner-32, bh=34;
+      g.strokeStyle='rgba(251,191,36,.5)'; g.setLineDash([5,4]); g.strokeRect(bx,sy,bw,bh); g.setLineDash([]);
+      g.fillStyle='#fbbf24'; g.font='11px "Microsoft YaHei",sans-serif';
+      g.fillText('📌 待你贴现场照片（拍完放进 docs/evidence/week'+String(w.w).padStart(2,'0')+'_*.png）：'
+        +(VF_SHOTS[w.w]||'').slice(0,72), bx+10, sy+21);
+      sy+=bh+6;
+    }
+    // ② API 原始记录
+    g.fillStyle='#94a3b8'; g.font='11px "Microsoft YaHei",sans-serif';
+    g.fillText('② 🗄️ API 原始记录（网页读服务器真实返回值，非编造）：', pad+16, sy+12);
+    sy+=18;
+    const apiRows=(VF_API_SOURCE[w.w]?VF_API_SOURCE[w.w](s):[]);
+    apiRows.forEach(function(row){
+      g.fillStyle='#64748b'; g.font='10.5px Consolas,monospace';
+      g.fillText('   '+row[0]+' = '+String(row[1]===undefined?'—':row[1]).slice(0,58), pad+16, sy+12);
+      sy+=17;
     });
-    let sy = y + 42 + Math.max(1,vfWrapText(g,'🎯 要证明：'+(VF_GOALS[w.w]||''), inner-40).length)*16 + 6;
+    // ③ 网页面板
+    g.fillStyle='#94a3b8'; g.font='11px "Microsoft YaHei",sans-serif';
+    const manualCnt=w.s.filter(function(_,i){const pr=proofs[w.w+'_'+i];return !d[w.w+'_'+i] && (!pr||pr.level==='snapshot'||pr.ok===false);}).length;
+    g.fillText('③ 🌐 网页面板：本周 '+done+'/'+w.s.length+' 步已勾 · 待你确认/操作 '+manualCnt+' 步（下方逐条凭证）：', pad+16, sy+12);
+    sy+=24;
+
     // 步骤
     w.s.forEach(function(step,i){
       const pr=proofs[w.w+'_'+i], st=vfStatusOf(w,i,pr,d);
@@ -4442,17 +4544,15 @@ async function vfRenderEvidence(week){
       vfWrapText(g,w.note, inner-40).forEach(function(ln,li){ g.fillText(ln, pad+16, sy+14+li*15); });
       sy += vfWrapText(g,w.note, inner-40).length*15 + 4;
     }
-    // 截图清单
+    // 现场照片清单（贴进报告时对照）
     g.fillStyle='#94a3b8'; g.font='10.5px "Microsoft YaHei",sans-serif';
-    g.fillText('📎 本周截图位（另附现场照片贴 docs/evidence/week'+String(w.w).padStart(2,'0')+'_*.png）：', pad+16, sy+14);
-    g.fillStyle='#64748b';
-    g.fillText((VF_SHOTS[w.w]||'').slice(0,150), pad+16, sy+30);
+    g.fillText('📎 本周要贴的截图清单：'+(VF_SHOTS[w.w]||'').slice(0,140), pad+16, sy+14);
     y += ch;
   });
 
   g.fillStyle='#64748b'; g.font='11px "Microsoft YaHei",sans-serif';
-  g.fillText('说明：本图由网页读取服务器 /api/* 真实返回值自动生成；✅仅用于"客观证据+新鲜状态"，🔵环境快照需你自己判断后勾。', pad, H-46);
-  g.fillText('需动手的步骤（晃板/遮镜头/按键/同伴测试）请另拍现场照片，按 weekXX_说明.png 命名放进 docs/evidence/ 并在报告对应周插入图片链接。', pad, H-26);
+  g.fillText('证据构成：①现场照片（板端真实抓拍/你拍的现场照）②API 原始记录（服务器真实字段）③网页面板（步骤勾选+凭证）——三处要对得上才算数。', pad, H-46);
+  g.fillText('虚线框"待贴现场照片"处：需动手的步骤（晃板/遮镜头/按键/同伴测试）请另拍照片，按 weekXX_说明.png 放进 docs/evidence/ 并插入报告对应周。', pad, H-26);
   return {dataUrl:c.toDataURL('image/png'), s:s, proofs:proofs, d:d, week:week, single:single};
 }
 // 生成 Markdown 片段——直接可贴进 final_acceptance_report.md 每周"证据粘贴区"
@@ -4497,15 +4597,22 @@ async function vfExportEvidence(mode, week){
       box.innerHTML='<div class="vf-ev-head"><b id="vf_evidence_title">📄 生成的证据图（网页内预览）</b>'
         +'<span><button class="vf-action" onclick="vfDownloadEvidence()">⬇️ 下载 PNG</button> '
         +'<button class="vf-action ghost" onclick="vfCloseEvidence()">✕ 关闭</button></span></div>'
+        +'<div class="vf-vault" id="vf_vault"><div class="vf-vault-head">🗂️ 证据档案柜（已导出的每一周都存着，点开查看，不会被覆盖）'
+        +'<button class="vf-reset" onclick="vfClearVault()">清空档案</button></div>'
+        +'<div class="vf-vault-grid" id="vf_vault_grid"></div></div>'
         +'<img id="vf_evidence_img" alt="按周验证证据图">'
         +'<div class="vf-ev-md"><div id="vf_evidence_md_label">📋 可贴进报告的 Markdown（点文本框全选复制）：</div>'
         +'<textarea id="vf_evidence_md" readonly></textarea></div>';
       $('vf_list').parentNode.appendChild(box);
     }
+    vfVaultRender();
     box.style.display='block';
     $('vf_evidence_img').src=r.dataUrl;
     $('vf_evidence_md').value=vfBuildMarkdown(ts, single?week:undefined);
     window.__vfEvidence={url:r.dataUrl, ts:ts, week:single?week:null};
+    // 3) 存进证据档案柜（按周/全部索引，缩略图持久化，绝不被覆盖）
+    vfVaultPut(single?('w'+week):'all', r, single?week:null);
+    vfVaultRender();
     if($('vf_evidence_title')) $('vf_evidence_title').textContent = single
       ? ('📄 第 '+week+' 周证据图（week'+String(week).padStart(2,'0')+'_验证证据.png）')
       : '📄 全部 18 周汇总证据图（网页内预览）';
@@ -4530,6 +4637,74 @@ function vfDownloadEvidence(){
     ? ('week'+String(ev.week).padStart(2,'0')+'_验证证据.png')
     : ('验证证据_全部18周_'+stamp+'.png');
   a.href=ev.url; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+}
+// ===== 证据档案柜：每导出一份就存一份缩略图+元数据，点开可重新渲染大图 =====
+function vfVaultThumb(dataUrl){
+  return new Promise(function(res){
+    const im=new Image();
+    im.onload=function(){
+      try{
+        const tw=210, scale=Math.min(tw/im.width,1);
+        const c=document.createElement('canvas'); c.width=Math.round(im.width*scale); c.height=Math.round(im.height*scale);
+        c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+        res(c.toDataURL('image/jpeg',0.55));
+      }catch(_){ res(''); }
+    };
+    im.onerror=function(){ res(''); };
+    im.src=dataUrl;
+  });
+}
+async function vfVaultPut(key, r, week){
+  const v=vfVaultLoad();
+  const thumb=await vfVaultThumb(r.dataUrl);
+  const d=vfLoad();
+  const done=(week!=null)
+    ? (VF_WEEKS.filter(function(w){return w.w===week;})[0]||{s:[]}).s.filter(function(_,i){return d[week+'_'+i];}).length
+    : Object.keys(d).filter(function(k){return d[k];}).length;
+  const total=(week!=null)
+    ? (VF_WEEKS.filter(function(w){return w.w===week;})[0]||{s:[]}).s.length : 74;
+  v[key]={thumb:thumb, ts:r.s._ts, week:week, done:done, total:total};
+  vfVaultSave(v);
+}
+function vfVaultRender(){
+  const grid=$('vf_vault_grid'); if(!grid) return;
+  const v=vfVaultLoad();
+  const keys=Object.keys(v).sort(function(a,b){
+    if(a==='all') return 1; if(b==='all') return -1;
+    return parseInt(a.slice(1))-parseInt(b.slice(1));
+  });
+  if(!keys.length){ grid.innerHTML='<div class="vf-vault-empty">还没导出证据。每周做完点那周的「导出本周证据」，就会存到这里。</div>'; return; }
+  grid.innerHTML=keys.map(function(k){
+    const e=v[k];
+    const label=(k==='all')?'全部18周汇总':('第'+e.week+'周');
+    return '<div class="vf-vault-item" data-key="'+k+'" onclick="vfVaultOpen(\''+k+'\')">'
+      + (e.thumb?('<img src="'+e.thumb+'" alt="'+label+'">'):'<div class="vf-vault-noimg">📄</div>')
+      + '<div class="vf-vault-cap"><b>'+label+'</b><span>'+e.done+'/'+e.total+'步 · '+vfMsToLocal(e.ts)+'</span></div></div>';
+  }).join('');
+}
+async function vfVaultOpen(key){
+  const v=vfVaultLoad(), e=v[key]; if(!e) return;
+  const week=(key==='all')?undefined:parseInt(key.slice(1));
+  const btn=document.querySelector('#vf_w'+week+' .vf-week-export')||document.querySelector('#vf_export_all_btn');
+  if(btn){ btn.disabled=true; }
+  showToast('ok','正在重新生成'+(week?('第'+week+'周'):'全部汇总')+'大图…');
+  try{
+    const r=await vfRenderEvidence(week);
+    if($('vf_evidence_img')) $('vf_evidence_img').src=r.dataUrl;
+    if($('vf_evidence_md')) $('vf_evidence_md').value=vfBuildMarkdown(r.s._ts, week);
+    window.__vfEvidence={url:r.dataUrl, ts:r.s._ts, week:week!=null?week:null};
+    if($('vf_evidence_title')) $('vf_evidence_title').textContent = (week?('📄 第 '+week+' 周证据图'):'📄 全部 18 周汇总证据图')+'（档案柜存档，查看大图）';
+    Array.prototype.forEach.call(document.querySelectorAll('.vf-vault-item'), function(el){ el.classList.remove('active'); });
+    const target=document.querySelector('.vf-vault-item[data-key="'+key+'"]');
+    if(target) target.classList.add('active');
+  }catch(err){ showToast('err','打开失败：'+err.message); }
+  if(btn){ btn.disabled=false; }
+}
+function vfClearVault(){
+  if(!confirm('确定清空证据档案柜？这只删除网页里存的缩略图存档，已下载的 PNG 文件不受影响。')) return;
+  try{ localStorage.removeItem(VF_VAULT_KEY); }catch(_){}
+  vfVaultRender();
+  showToast('ok','证据档案柜已清空');
 }
 function vfCloseEvidence(){ const b=$('vf_evidence_preview'); if(b) b.style.display='none'; }
 function vfToggle(week, idx, el){
