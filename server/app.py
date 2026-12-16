@@ -6283,6 +6283,16 @@ def chat_health():
         "endpoint": f"{LLM_BASE_URL}/chat/completions",
     })
 
+@app.after_request
+def _no_cache_for_pages(resp):
+    """页面/静态资源禁缓存：避免改完前端后浏览器仍显示旧文案（如旧版"展示 刷新+56天"误导时间）。"""
+    if resp.mimetype in ('text/html', 'application/javascript', 'text/javascript', 'text/css'):
+        resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+        resp.headers['Pragma'] = 'no-cache'
+        resp.headers['Expires'] = '0'
+    return resp
+
+
 @app.route('/')
 def index():
     return render_template('index.html')
