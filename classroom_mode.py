@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+教室模式 · 蓝牙语音控制（免 API Key）
+
+解决的问题
+----------
+1) 教室台式机没有声卡：蓝牙耳机的 Hands-Free 音频端点就是麦克风/扬声器，
+   浏览器只要运行在 localhost 就被允许访问它（http://IP 会被浏览器禁止录音）。
+2) VPS 没有配置 LLM / DashScope Key：本模式用「浏览器自带语音识别 + 浏览器自带
+   语音合成」替代云端 ASR/TTS；作业要求的指令由 VPS 的本地关键词引擎完成，
+   全程不需要任何 API Key。
+3) 真机数据仍然真实：所有 /api/... 与 /photos/... 请求都带 Basic Auth 反向代理
+   到 VPS，板卡照常上传，照片/状态/拍照指令都是真的。
+
+用法
+----
+    python classroom_mode.py
+然后浏览器打开 http://127.0.0.1:8765/
+（也可双击“启动教室模式.bat”）
+
+只依赖 Python 标准库，不需要 Flask / requests / 任何第三方包。
+"""
+import argparse
+import base64
+import json
+import os
+import sys
+import threading
+import urllib.error
+import urllib.request
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = os.path.join(HERE, "classroom.html")
+
+VPS_BASE = "http://123.58.43.162/groups/huangyuting"
+BASIC_USER = "huangyuting"
+BASIC_PASS = "3dqVjF8e_TSv4M8vvExq6fTR"
+AUTH_HEADER = "Basic " + base64.b64encode(
+    f"{BASIC_USER}:{BASIC_PASS}".encode("utf-8")).decode("ascii")
+
+HOP_BY_HOP = {"connection", "keep-alive", "proxy-authenticate",
+              "proxy-authorization", "te", "trailer", "transfer-encoding",
+              "upgrade", "content-length", "content-encoding"}
+
+
+class ClassroomHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "IMUClassroom/1.0"
+
+    # ---------- helpers ----------
+    def _send(self, code, body, content_type="text/html; charset=utf-8", extra=None):
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _json(self, code, obj):
+        self._send(code, json.dumps(obj, ensure_ascii=False),
+                   "application/json; charset=utf-8")
+
+    def _proxy(self, method):
+        """反向代理 /api/... 与 /photos/... 到 VPS（带 Basic Auth）。"""
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length) if length else None
+        target = VPS_BASE + self.path
+        headers = {
+            "Authorization": AUTH_HEADER,
+            "User-Agent": "imu-classroom-mode/1.0",
+        }
+        ctype = self.headers.get("Content-Type")
+        if ctype:
+            headers["Content-Type"] = ctype
+        req = urllib.request.Request(target, data=body, headers=headers,
+                                     method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                data = resp.read()
+                ctype_out = resp.headers.get("Content-Type") or "application/json"
+                self._send(resp.status, data, ctype_out)
+        except urllib.error.HTTPError as e:
+            data = e.read()
+            ctype_out = e.headers.get("Content-Type") or "application/json"
+            self._send(e.code, data, ctype_out)
+        except Exception as e:  # noqa: BLE001 - local tool, report everything
+            self._json(502, {"error": "VPS 代理失败: %s" % e,
+                             "hint": "检查教室电脑是否能上网、VPS 是否在线"})
+
+    # ---------- routes ----------
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path in ("/", "/index.html", "/classroom.html"):
+            try:
+                with open(PAGE, "rb") as f:
+                    self._send(200, f.read())
+            except OSError as e:
+                self._send(500, "找不到 classroom.html: %s" % e)
+            return
+        if path.startswith("/api/") or path.startswith("/photos/"):
+            self._proxy("GET")
+            return
+        if path == "/favicon.ico":
+            self._send(204, b"")
+            return
+        self._send(404, "Not Found", "text/plain; charset=utf-8")
+
+    def do_POST(self):
+        path = self.path.split("?", 1)[0]
+        if path.startswith("/api/"):
+            self._proxy("POST")
+            return
+        self._send(404, "Not Found", "text/plain; charset=utf-8")
+
+    def log_message(self, fmt, *args):
+        # Keep the console useful but quiet: only log non-200-ish or first line.
+        sys.stderr.write("[教室模式] " + (fmt % args) + "\n")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="教室模式 · 蓝牙语音控制（免 API Key）")
+    ap.add_argument("--host", default="127.0.0.1",
+                    help="监听地址，默认 127.0.0.1（仅本机，最安全）")
+    ap.add_argument("--port", type=int, default=8765, help="端口，默认 8765")
+    ap.add_argument("--no-browser", action="store_true", help="不自动打开浏览器")
+    args = ap.parse_args()
+
+    if not os.path.exists(PAGE):
+        print("错误：找不到 classroom.html，请把本文件和它放在同一个目录。")
+        sys.exit(1)
+
+    url = "http://%s:%d/" % ("127.0.0.1" if args.host == "0.0.0.0" else args.host,
+                             args.port)
+    srv = ThreadingHTTPServer((args.host, args.port), ClassroomHandler)
+    print("=" * 60)
+    print("  教室模式已启动 · 蓝牙语音控制（免 API Key）")
+    print("  打开浏览器： %s" % url)
+    print("  语音 = 浏览器自带识别/合成；数据 = 反向代理到 VPS（真机真实数据）")
+    print("  按 Ctrl+C 停止")
+    print("=" * 60)
+    if not args.no_browser:
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\n已停止教室模式。")
+    finally:
+        srv.server_close()
+
+
+if __name__ == "__main__":
+    main()

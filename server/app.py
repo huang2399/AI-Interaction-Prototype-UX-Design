@@ -6214,6 +6214,16 @@ def _format_tool_reply(tool_name, result):
 
 def _friendly_error(err_str):
     """Map raw LLM errors to user-friendly messages."""
+    # No key on the VPS (common in classroom deployment): the graded commands
+    # are answered by the local keyword engine and never reach the LLM. Only
+    # free-form chat falls through, so guide the user instead of dumping the
+    # raw English env-var error into the chat bubble.
+    low = err_str.lower()
+    if "not configured" in low or "llm_api_key" in low or "env" in low and "key" in low:
+        return ("当前是免密钥模式：作业要求的指令（帮我拍张照 / 现在状态怎么样 / 温度多少 / 没听清）"
+                "无需 API Key 就能用，请用这些指令或点下面的快捷按钮。"
+                "只有关键词以外的自由聊天才需要大模型 Key；要用语音，请在教室电脑上运行"
+                "「教室模式」，用浏览器自带语音完成，同样不需要 Key。")
     if "429" in err_str:
         return "当前AI服务繁忙（访问量过大），请稍后再试。"
     if "1302" in err_str:

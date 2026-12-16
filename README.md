@@ -20,6 +20,10 @@ Web 前端 (深色控制台 + IMU 波形 + 照片画廊 + AI 聊天 + 语音交�
 手机 BLE 调试助手
 ```
 
+> **教室台式机没有声卡 / 服务器没配 API Key？** 用 [`启动教室模式.bat`](启动教室模式.bat)
+> （或 `python classroom_mode.py`），浏览器打开 `http://127.0.0.1:8765/`，用蓝牙耳机即可
+> 全程免 Key 完成 W4/W5/W6 语音作业。详见 [`docs/classroom_mode.md`](docs/classroom_mode.md)。
+
 ## 每周任务与里程碑
 
 | 周次 | 任务 | Git 标签 |
