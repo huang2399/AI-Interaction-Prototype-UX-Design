@@ -4401,11 +4401,15 @@ async function vfRenderEvidence(week){
   const weeks = single ? VF_WEEKS.filter(function(w){return w.w===week;}) : VF_WEEKS;
   const ps=(s.photos||{}).photos||[];
   const stored=ps.filter(function(p){return p.status==='stored'&&p.name;});
-  const latest=stored.slice(0,1)[0]||null;
+  const allToday=stored.filter(function(p){return vfIsToday(p.ts_ms);});   // 只有今天新抓拍才算"本次证据"
+  // 顶部头图：全部汇总可用最新一张做总览；单周导出时只有抓拍/识别周(W2/W7/W8)才放，
+  // 其它操作周(按键/语音/迁移等)放抓拍图只会误导、看起来千篇一律，改为不放。
+  const headerWanted = !single || (week===2||week===7||week===8);
+  const latest = headerWanted ? (allToday.slice(0,1)[0] || null) : null;  // 优先今天的；没有就空，不用历史图冒充
   let photoImg=null;
   if(latest) photoImg=await vfLoadImage('./photos/'+encodeURIComponent(latest.name));
   // 预加载今天的前 3 张真实照片（用于抓拍/识别类周的"现场照片"栏）
-  const todayPhotos=stored.filter(function(p){return vfIsToday(p.ts_ms);}).slice(0,3);
+  const todayPhotos=allToday.slice(0,3);
   const todayImgs=await Promise.all(todayPhotos.map(function(p){return vfLoadImage('./photos/'+encodeURIComponent(p.name));}));
 
   const W=1000, pad=36, inner=W-2*pad;
@@ -4414,7 +4418,8 @@ async function vfRenderEvidence(week){
   // 先算每周高度：本周是否显示真实照片
   const photoWeek=function(w){ return (w.w===2||w.w===7||w.w===8) && todayPhotos.length>0; };
   const cardHs=weeks.map(function(w){ return vfWeekCardH(w, proofs, d, mg, inner, s, photoWeek(w)?todayPhotos.length:0); });
-  const handH = 176 + (photoImg?216:0);
+  // 无头图时给操作周留一块说明区，避免顶部只有标题显得空
+  const handH = 176 + (photoImg?216:(single?92:0));
   const weekGap=14;
   const totalWeekH = cardHs.reduce(function(a,b){return a+b;},0) + weekGap*weeks.length;
   const footerH = 78;
@@ -4444,7 +4449,7 @@ async function vfRenderEvidence(week){
   let y=140;
   if(photoImg){
     g.fillStyle='#22d3ee'; g.font='bold 13px "Microsoft YaHei",sans-serif';
-    g.fillText('📷 最新抓拍照片（画廊首张，服务器真实文件；'+(single?'本周若涉及抓拍/识别可作配图':'用于 W2/W7/W8 抓拍类证据')+'）：', pad, y+18);
+    g.fillText('📷 本次抓拍照片（今天产生、服务器真实文件；画廊共 '+allToday.length+' 张今天的照片）：', pad, y+18);
     const mw=280, mh=170, ratio=Math.min(mw/photoImg.width, mh/photoImg.height, 1);
     const dw=Math.round(photoImg.width*ratio), dh=Math.round(photoImg.height*ratio);
     g.drawImage(photoImg, pad, y+30, dw, dh);
@@ -4454,8 +4459,19 @@ async function vfRenderEvidence(week){
     g.fillText('采集/接收：'+(latest.time_ms_str||''), pad+dw+18, y+76);
     g.fillText('状态 '+latest.status+' · '+latest.size+' B · request_id '+(latest.request_id||'—'), pad+dw+18, y+100);
     if(latest.ai_label) g.fillText('AI识别：'+latest.ai_label+' '+(latest.ai_score||''), pad+dw+18, y+124);
-    g.fillText('是否今天产生：'+(vfIsToday(latest.ts_ms)?'是（可作本次证据）':'否（历史照片，不算本次）'), pad+dw+18, y+148);
+    g.fillText('是否今天产生：是（可作本次证据）', pad+dw+18, y+148);
     y += 216;
+  } else if(single){
+    // 操作类周（按键/语音/迁移/断网等）本就没有"板端抓拍图"，明确说明，不塞无关照片
+    const bx=pad, bw=inner, bh=68;
+    g.fillStyle='rgba(251,191,36,.06)'; g.fillRect(bx,y,bw,bh);
+    g.strokeStyle='rgba(251,191,36,.4)'; g.setLineDash([5,4]); g.strokeRect(bx,y,bw,bh); g.setLineDash([]);
+    g.fillStyle='#fbbf24'; g.font='bold 13px "Microsoft YaHei",sans-serif';
+    g.fillText('📌 本周是操作/状态验证周，没有板端抓拍照片（这是正常的，不是缺证据）', bx+14, y+24);
+    g.fillStyle='#94a3b8'; g.font='11.5px "Microsoft YaHei",sans-serif';
+    g.fillText('证据以「API 原始记录 + 网页面板勾选」为准；需要现场佐证的动作（按键/断网/按键反馈）', bx+14, y+44);
+    g.fillText('请自己拍现场照片贴进下方虚线框（week'+String(week).padStart(2,'0')+'_*.png）。', bx+14, y+60);
+    y += 92;
   }
 
   // 每周卡片
