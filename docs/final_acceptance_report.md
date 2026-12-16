@@ -205,6 +205,11 @@
 
 ![W8 修复前证据图：沿用旧图、黑图](evidence/week08_evidence_old_photo.jpg)
 ![W8 本周应采用的证据：人工修正亮图](evidence/week08_manual_labeled_photos.png)
+![W8 补拍 16:52:07（已人工修正：室内场景，灯光较亮）](evidence/week08_capture_manual_labeled.jpg)
+![W8 补拍 16:53:11](evidence/week08_capture_02.jpg)
+![W8 补拍 16:53:20](evidence/week08_capture_03.jpg)
+
+> 补拍说明（2026-12-16 16:52~16:53）：服务重启清空 `/tmp` 后，通过线上接口重新触发 3 次真实抓拍，得到 3 张本周亮图（灰度 107.0 / 132.85 / 133.6），并对第一张做人工修正「室内场景，灯光较亮」；`api/status.ai_labels_learned` 随即返回该标签（`origin_label=人工修正, same_type=true`）。原始 JPEG 已直接归档进 Git，重启也不丢。
 
 > 引擎降级说明：VPS 无 NumPy，识别走纯 Pillow 降级后端，分数是**置信度不是准确率**，真实大模型推理待补验。
 > 修复后按周挑图（`vfWeekPics`）：W8 优先带 AI 标签/人工修正的亮图，排除近全黑（灰度<20）失败图；且只取**当天新抓拍**，没有本周照片就留空，不拿历史图冒充。上面第二张即本周应采用的证据。
