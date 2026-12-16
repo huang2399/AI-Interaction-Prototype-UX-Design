@@ -5,6 +5,25 @@ from flask import Flask, request, jsonify, send_from_directory, render_template
 import time, threading, os, glob, json, math, random, re, tempfile, uuid
 from collections import deque
 
+# ---- 时区统一（关键）：VPS/容器默认跑 UTC，而用户与浏览器( new Date() )都按北京时间读 ----
+# 背景：同一张照片，画廊卡片(后端 time.localtime 生成)显示 02:43，证据图顶部(浏览器本地)
+# 显示 10:56，差整 8 小时 → 用户以为"时间不对"。epoch 毫秒本身是绝对时刻、不含时区，
+# 所以只要把本进程时区锁到东八区，所有 time.strftime/localtime 字符串自动与浏览器同口径。
+def _force_beijing_timezone():
+    os.environ['TZ'] = 'Asia/Shanghai'
+    try:
+        if hasattr(time, 'tzset'):
+            time.tzset()
+        # epoch=0 在东八区应为 1970-01-01 08:00:00；若容器无 zoneinfo 则退回 POSIX 规则串
+        if int(time.strftime('%H', time.localtime(0))) == 8:
+            return
+        os.environ['TZ'] = 'CST-8'       # POSIX: UTC-8 == GMT+8
+        if hasattr(time, 'tzset'):
+            time.tzset()
+    except Exception:
+        pass
+_force_beijing_timezone()
+
 # ---- 只读文件系统兼容：平台运行时常把应用目录挂载为只读 ----
 # 若首选目录不可写，自动回退到 /tmp 下，保证照片/台账/日志/偏好写入不再 500。
 _RW_FALLBACK = os.path.join(tempfile.gettempdir(), 'imu_web_demo_data')
@@ -3741,6 +3760,100 @@ def classify_visual_features(f):
             "alt2": {"label": second_label, "score": round(second, 3)} if second_label else None}
 
 
+# ---------------- 人工修正标签库（用户纠正过的样本 → 同类识别）----------------
+# 设计原则（对应任务书"不编造、可解释"）：
+#   1) 样本只来自用户真实点过的"人工修正"（ai_corrected=True），绝不自动把模型结论当样本；
+#   2) 新图拉近邻：与人工样本的特征距离足够近才沿用人工标签，并在结果里标注 provenance
+#      （是"参考人工修正"而非模型自己算出），置信度按相似度给，仍明确"未做标注集校准"；
+#   3) 距离超过阈值就退回原规则分类器，不强行套人工标签。
+FEATURE_KEYS = ("gray_mean", "gray_std", "dark_ratio", "bright_ratio", "sat_mean",
+                "colorfulness", "r_share", "g_share", "b_share",
+                "hue_warm", "hue_green", "hue_blue", "hue_conc", "texture", "edge_ratio")
+# 各特征的尺度（用于归一化距离）；空值权重为 0，避免缺失特征把距离拉大
+_FEATURE_SCALE = {
+    "gray_mean": 60.0, "gray_std": 30.0, "dark_ratio": 0.25, "bright_ratio": 0.25,
+    "sat_mean": 0.12, "colorfulness": 18.0, "r_share": 0.06, "g_share": 0.06,
+    "b_share": 0.06, "hue_warm": 0.25, "hue_green": 0.25, "hue_blue": 0.25,
+    "hue_conc": 0.2, "texture": 0.03, "edge_ratio": 0.2,
+}
+MANUAL_MATCH_MAX_DIST = 0.42        # 归一化欧氏距离阈值：越小越严格
+MANUAL_MATCH_MIN_SCORE = 0.55       # 沿用人工标签时给出的置信度下限（置信度，非准确率）
+
+
+def manual_label_samples():
+    """从台账汇总所有已人工修正的标签样本：[(label, features), ...]。
+    标签与特征都来自用户真实修正记录，重复标签保留多个样本（覆盖多角度）。"""
+    samples = []
+    try:
+        with ledger_lock:
+            entries = list(ledger)
+    except Exception:
+        return samples
+    for e in entries:
+        if not e.get("ai_corrected"):
+            continue
+        label = (e.get("ai_label_manual") or e.get("ai_label") or "").strip()
+        feats = e.get("ai_features")
+        if label and isinstance(feats, dict):
+            samples.append((label, feats))
+    return samples
+
+
+def learned_labels():
+    """人工修正用过的全部标签（含来源标注），供前端纠正下拉/标签表展示。
+    不依赖 ai_features：即使样本图没做过推理，用户纠正过的标签也要进标签表。
+    'same_type' 标记该标签是否具备可用于同类归并的特征样本。"""
+    out, seen, with_feat = [], set(), set()
+    try:
+        with ledger_lock:
+            entries = list(ledger)
+    except Exception:
+        return out
+    for e in entries:
+        if not e.get("ai_corrected"):
+            continue
+        label = (e.get("ai_label_manual") or e.get("ai_label") or "").strip()
+        if not label or label in seen:
+            continue
+        seen.add(label)
+        if isinstance(e.get("ai_features"), dict):
+            with_feat.add(label)
+        out.append({"label": label, "source": "manual", "origin_label": "人工修正",
+                    "same_type": label in with_feat})
+    for item in out:
+        item["same_type"] = item["label"] in with_feat
+    return out
+
+
+def _feat_distance(a, b):
+    """归一化加权欧氏距离：逐特征 |a-b|/scale，缺一方则跳过该维度。"""
+    dims = []
+    for k in FEATURE_KEYS:
+        if k not in a or k not in b:
+            continue
+        try:
+            dims.append((float(a[k]) - float(b[k])) / _FEATURE_SCALE.get(k, 1.0))
+        except (TypeError, ValueError):
+            continue
+    if not dims:
+        return 1e9
+    return math.sqrt(sum((d * d) for d in dims) / len(dims))
+
+
+def match_manual_label(feats):
+    """用视觉特征在人工样本库里找最近邻；足够近才返回人工标签+来源标注。"""
+    best_label, best_dist = None, 1e9
+    for label, sample_feats in manual_label_samples():
+        dist = _feat_distance(feats, sample_feats)
+        if dist < best_dist:
+            best_label, best_dist = label, dist
+    if best_label is None or best_dist > MANUAL_MATCH_MAX_DIST:
+        return None
+    score = round(min(0.95, max(MANUAL_MATCH_MIN_SCORE, 1.0 - best_dist)), 3)
+    return {"label": best_label, "score": score, "dist": round(best_dist, 3),
+            "source": "manual_sample", "origin_label": "参考人工修正（同类归并）"}
+
+
 # ---------------- Request isolation & cancellation (week 6) ----------------
 # Only ONE logical request (voice or text) may publish a result. Every new
 # request adopts a fresh id and invalidates all older ids, so a slow
@@ -4131,6 +4244,10 @@ def _ai_public(entry, cached=False):
         "margin": entry.get("ai_margin"),
         "features": entry.get("ai_features") or {},
         "note": entry.get("ai_manual_note"),
+        # 人工样本同类归并（非逐张纠正）：标注来源，避免被误认为模型自行判断
+        "label_manual_match": entry.get("ai_label_manual_match"),
+        "label_manual_score": entry.get("ai_label_manual_score"),
+        "label_manual_origin": entry.get("ai_label_manual_origin"),
         "cached": cached,
     }
 
@@ -4158,6 +4275,16 @@ def infer_photo_entry(entry, force=False, source="api"):
     t0 = time.time()
     feats = extract_visual_features(path)
     res = classify_visual_features(feats)
+    # 人工修正标签优先：新图若与用户纠正过的样本特征足够接近，沿用人工标签并标注来源，
+    # 而不是让规则分类器把同类型画面又贴回"画面过暗/常规场景"（用户要的"同类型一起识别"）。
+    manual = match_manual_label(feats) if feats else None
+    if manual:
+        res["label_manual"] = manual["label"]
+        res["label_manual_score"] = manual["score"]
+        res["label_manual_dist"] = manual["dist"]
+        res["label_manual_origin"] = manual["origin_label"]
+        print(f"【人工样本】{entry['name']} 特征近邻 → 沿用人工标签「{manual['label']}」"
+              f"(dist={manual['dist']}, score={manual['score']})")
     cost_ms = round((time.time() - t0) * 1000.0, 1)
     ledger_save_ai(
         entry,
@@ -4172,6 +4299,9 @@ def infer_photo_entry(entry, force=False, source="api"):
         ai_calibrated=False,                     # 未做标注集校准 → 只能叫“置信度”
         ai_low_conf_threshold=INFER_LOW_CONF,
         ai_features=feats,
+        ai_label_manual_match=(manual or {}).get("label"),   # 同类归并命中的人工标签（非用户逐张纠正）
+        ai_label_manual_score=(manual or {}).get("score"),
+        ai_label_manual_origin=(manual or {}).get("origin_label"),
         ai_ts_ms=int(time.time() * 1000),
         ai_cost_ms=cost_ms,
         ai_source=source,
@@ -4842,8 +4972,11 @@ def list_photos():
             "detail": e.get("detail"),
             "state": e.get("state"),
             # ---- week8: 视觉推理结果（score 是置信度，不是准确率；人工纠正优先） ----
-            "ai_label": (e.get("ai_label_manual") if e.get("ai_corrected") else e.get("ai_label")),
+            "ai_label": (e.get("ai_label_manual") if e.get("ai_corrected")
+                         else (e.get("ai_label_manual_match") or e.get("ai_label"))),
             "ai_label_raw": e.get("ai_label"),
+            "ai_label_manual_match": e.get("ai_label_manual_match"),
+            "ai_label_manual_origin": e.get("ai_label_manual_origin"),
             "ai_score": e.get("ai_score"),
             "ai_status": ("success" if e.get("ai_corrected") else e.get("ai_status")),
             "ai_msg": e.get("ai_msg"),
@@ -4970,8 +5103,17 @@ def correct_label():
     entry = ledger_find_entry(request_id=rid or None, filename=fname or None)
     if entry is None:
         return jsonify({"status": "not_found", "msg": "找不到对应的图片记录"}), 404
+    # 同类识别：修正时若该图还没有特征，就现场提取一份存入样本，供后续同类型图归并
+    extra = {}
+    if not isinstance(entry.get("ai_features"), dict) and entry.get("name"):
+        for _d in PHOTO_DIRS:
+            _p = os.path.join(_d, entry["name"])
+            if os.path.exists(_p):
+                extra["ai_features"] = extract_visual_features(_p)
+                extra["ai_backend"] = (extra["ai_features"] or {}).get("backend")
+                break
     ledger_save_ai(entry, ai_label_manual=label, ai_corrected=True, ai_source="manual",
-                   ai_correct_ts_ms=int(time.time() * 1000), ai_manual_note=note)
+                   ai_correct_ts_ms=int(time.time() * 1000), ai_manual_note=note, **extra)
     # week12: 记住这次人工纠正（用户纠正过一次，就别再拿模型结论去打扰他）
     pref_remember("corrected_label",
                   "用户纠正了 AI 标签「%s → %s」→ 系统记住：这张画面以人工标签为准"
@@ -5079,6 +5221,7 @@ def get_status():
         ai_entry = ledger_find_entry(request_id=cap["request_id"])
     data["ai"] = _ai_public(ai_entry)
     data["ai_labels"] = list(AI_LABELS)
+    data["ai_labels_learned"] = learned_labels()   # 用户人工修正过的标签（带来源标注，供下拉/展示）
     data["ai_engine"] = INFER_ENGINE
     data["ai_low_conf_threshold"] = INFER_LOW_CONF
     # ---- week9: 主动询问决策（只读快照，register=False 不改变门控计数）+ 冷却状态 + 策略 ----
@@ -5551,6 +5694,11 @@ CLARIFY_REPLY = "没听清，你是想拍照还是查状态？"
 CLARIFY_GARBLED = ("打张照", "打张照片", "打个照", "打照片", "打照", "打张",
                    "弄张照", "找张照", "招张照", "拍个相", "拍相")
 
+# W4 验收卡第3条指定的含糊句："看看情况"要老实说信息不足、不能猜成查状态。
+# 这些整句/近乎整句的短句必须在 STATUS_KEYWORDS("情况") 之前精确命中，否则
+# "看看情况" 会因含"情况"二字被误判为 get_device_status。
+VAGUE_INTENT_PHRASES = ("看看情况", "看下情况", "看一看情况", "什么情况", "啥情况",
+                        "看看怎么样", "看下怎么样", "现在怎么样", "怎么样了", "啥情况啊")
 # Vague filler that asks for "something" without naming a supported capability.
 # Checked AFTER the tool keywords, so "帮我看看状态" still matches get_device_status.
 CLARIFY_VAGUE = ("帮我弄", "帮我搞", "帮我整", "帮我做", "弄一下", "搞一下", "整一下",
@@ -6100,6 +6248,18 @@ def _do_ai_chat(user_msg: str, request_id=None):
     if garbled:
         print(f"[TASK] request_id={request_id} 意图不明确（命中 '{garbled}'）→ 引导用户澄清")
         return {"reply": CLARIFY_REPLY, "tool_used": None}
+
+    # ---- W4 计分点：纯含糊句"看看情况"必须先于"情况"状态词命中，老实说信息不足 ----
+    # 只匹配整句（strip 后相等），不误伤"帮我看看状态/查一下情况"这类明确查询。
+    _msg_stripped = user_msg.strip().strip('。！？!?,，~ ')
+    if _msg_stripped in VAGUE_INTENT_PHRASES:
+        print(f"[TASK] request_id={request_id} 命中 W4 含糊句 '{_msg_stripped}' → 如实说明信息不足，不猜意图")
+        return {"reply": ("信息不足，我没法确定你想做什么。\n"
+                          "你可以直接说：\n"
+                          "• 现在状态怎么样 — 查询设备状态\n"
+                          "• 帮我拍张照 — 触发一次采集\n"
+                          "• 查看上次数据 — 回读旧记录"),
+                "tool_used": "ask_clarify"}
 
     matched_tool = None
     # Check status keywords FIRST, then photo (status keywords like "最新照片" contain "照片")

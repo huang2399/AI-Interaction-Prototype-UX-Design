@@ -106,7 +106,15 @@ input[type=text]:focus, input[type=number]:focus, select:focus{border-color:rgba
 @media (max-width:1100px){ .layout{grid-template-columns:1fr;} }
 button.btn:disabled{opacity:.4; cursor:not-allowed; filter:none;}
 /* ---- AI Chat ---- */
-.chat-panel{display:flex; flex-direction:column; height:360px;}
+.chat-panel{display:flex; flex-direction:column; height:360px; min-height:220px; max-height:82vh; position:relative;}
+.chat-resize{height:12px; cursor:ns-resize; flex:0 0 12px; margin:2px 0 0; border-radius:6px;
+  background:linear-gradient(90deg,transparent,rgba(148,163,184,.28) 20%,rgba(148,163,184,.28) 80%,transparent);
+  touch-action:none; user-select:none;}
+.chat-resize:hover{background:linear-gradient(90deg,transparent,rgba(167,139,250,.5) 20%,rgba(167,139,250,.5) 80%,transparent);}
+.chat-h-align{display:flex; gap:6px; align-items:center;}
+.chat-h-btn{font-size:11px; padding:3px 9px; background:rgba(148,163,184,.1); border:1px solid var(--line);
+  color:var(--dim); border-radius:6px; cursor:pointer; white-space:nowrap;}
+.chat-h-btn:hover{color:var(--txt); border-color:rgba(167,139,250,.5);}
 .chat-msgs{flex:1; overflow-y:auto; padding:6px 4px; display:flex; flex-direction:column; gap:8px;}
 .chat-msgs::-webkit-scrollbar{width:5px;}
 .chat-msgs::-webkit-scrollbar-thumb{background:rgba(148,163,184,.25); border-radius:4px;}
@@ -782,8 +790,12 @@ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
 <section class="card gallery-card" id="sec-smart" data-view-item data-view="sec-smart">
     <div class="card-h"><span class="card-t">🤖 AI 助手 · 自然语言控制（W4/W5/W6）</span>
       <span class="pill pill-info" id="chat_tool_pill" style="display:none"></span>
+      <span class="chat-h-align" style="margin-left:auto">
+        <button class="chat-h-btn" onclick="chatResizeFit()" title="自动拉长到刚好装下全部对话，方便截图">⤢ 撑高截图</button>
+        <button class="chat-h-btn" onclick="chatResizeReset()" title="还原默认高度">还原</button>
+      </span>
     </div>
-    <div class="chat-panel">
+    <div class="chat-panel" id="chat_panel">
       <div class="chat-msgs" id="chat_msgs">
         <div class="chat-bubble ai">👋 你好！我是ESP32-S3-EYE的AI助手。你可以：<br>• "现在状态怎么样" — 查询设备状态<br>• "帮我拍张照" — 触发一次采集</div>
       </div>
@@ -816,6 +828,7 @@ body[data-view="sec-task"] .gallery-card[data-view~="sec-task"]{grid-column:2;}
         <button class="voice-play-btn" onclick="voicePlayClick()">▶️ 播放</button>
         <a class="voice-dl-link" id="voice_dl_link" href="#" download>⬇️ 下载音频</a>
       </div>
+      <div class="chat-resize" id="chat_resize" title="拖动这里调整聊天区高度（自动记住）"></div>
     </div>
   </section>
   <!-- week11: 系统上下文与证据（三层：① 原始证据 → ② 系统推理 → ③ 交互追问），每 2s 轮询 /api/context -->
@@ -1286,8 +1299,24 @@ function triggerCapture(retakeOf, promptId){
       _capState = 'PENDING';
       renderCaptureState();
       showToast('ok', '拍照指令已下发 · ' + _capRid);
+      // 拍照进行中快速刷新（600ms）：板卡 poll 本身有间隔，尽量让新图一落库就显示，
+      // 减少"照片与当前场景不符"的观感延迟；到达终态自动停止，不增加常态轮询负担。
+      fastPollCapture();
     })
     .catch(() => { capFail('指令下发失败（网络错误）'); showToast('err', '指令发送失败'); });
+}
+
+// 采集进行中快速刷新：600ms 拉取一次 status，照片一落库立刻显示；终态/超时自动停。
+// 常态仍是全局 2s 轮询，仅在"点拍照→出图"这几秒内加速，降低场景变化带来的观感延迟。
+let _fastPollTimer = null;
+function fastPollCapture(){
+  if (_fastPollTimer) clearInterval(_fastPollTimer);
+  let ticks = 0;
+  _fastPollTimer = setInterval(function(){
+    ticks++;
+    if (CAP_TERMINAL[_capState] || !_capRid || ticks > 20){ clearInterval(_fastPollTimer); _fastPollTimer=null; return; }
+    refresh();
+  }, 600);
 }
 
 // /api/status 是状态机的权威：只有【本次 request_id】的结果才会更新本面板
@@ -1317,7 +1346,10 @@ function renderCaptureFromStatus(cap){
     _capFailDetail = cap.detail || (st === 'TIMEOUT' ? '超过 10 秒未收到图片' : '设备返回错误');
     _capResult = null;
   }
-  if (CAP_TERMINAL[st]) clearCaptureWatchdog();
+  if (CAP_TERMINAL[st]){
+    clearCaptureWatchdog();
+    if (_fastPollTimer){ clearInterval(_fastPollTimer); _fastPollTimer=null; }
+  }
   else if (st !== 'IDLE' && !_capDeadline) _capDeadline = Date.now() + CAPTURE_TIMEOUT_MS;
   renderCaptureState();
   if (was !== st) console.log('[CAPTURE] ' + (_capRid || '-') + ' ' + was + ' → ' + st);
@@ -1403,18 +1435,23 @@ let _aiTarget = null;      // 当前推理/纠正目标 {filename, request_id}
 let _aiBusy = false;       // 防止重复请求
 let _aiAutoPulled = {};    // 已自动触发过推理的图片名（防重复）
 let _aiAutoShown = {};     // 已弹过提示的图片名（防重复提示）
+let _aiLearned = [];       // 人工修正过的标签（带来源标注，来自 /api/status.ai_labels_learned）
 // week8: 记录当前模型版本号（引擎）。兜底值与后端 INFER_ENGINE 对齐，运行中以 /api/status.ai_engine 为准
 const AI_ENGINE_FALLBACK = 'week8-lite-vision-v1';
 let _aiEngine = AI_ENGINE_FALLBACK;
 
-function seedAiLabels(labels){
-  if (!labels || !labels.length) return;
-  _aiLabels = labels.slice();
+function seedAiLabels(labels, learned){
+  if (labels && labels.length) _aiLabels = labels.slice();
+  // 人工修正用过的标签合并进下拉，带✏️标注来源（去重；用户也能继续选标准标签）
+  const extras = (learned||[]).map(function(x){ return typeof x==='string'?x:(x&&x.label); }).filter(Boolean);
+  extras.forEach(function(l){ if(_aiLabels.indexOf(l)<0) _aiLabels.push(l); });
   const sel = $('ai_fix_label');
-  if (!sel || sel.dataset.seeded === '1') return;
+  if (!sel) return;
+  const learnedSet = {}; (learned||[]).forEach(function(x){ learnedSet[typeof x==='string'?x:(x&&x.label)]=1; });
   sel.innerHTML = '<option value="">-- 选择标签 --</option>'
-    + _aiLabels.map(l => '<option value="' + esc(l) + '">' + esc(l) + '</option>').join('');
-  sel.dataset.seeded = '1';
+    + _aiLabels.map(function(l){
+        return '<option value="' + esc(l) + '">' + esc(l) + (learnedSet[l]?' （✏️人工修正过）':'') + '</option>';
+      }).join('');
 }
 function aiScoreTxt(a){ return (a && a.score != null) ? Number(a.score).toFixed(2) : '--'; }
 function aiBadgeCls(a){
@@ -1431,6 +1468,10 @@ function aiBadgeText(a){
     return '✏️ 人工修正：' + esc(a.label)
       + (a.label_raw ? ' <small>（模型原判 ' + esc(a.label_raw) + ' ' + aiScoreTxt(a) + '）</small>' : '');
   }
+  if (a.label_manual_match){
+    return '🧠 同类识别：' + esc(a.label_manual_match)
+      + ' <small>（' + esc(a.label_manual_origin || '参考人工修正') + '，置信度 ' + aiScoreTxt(a) + '；与原判 ' + esc(a.label_raw||'—') + ' 同类）</small>';
+  }
   if (a.status === 'low_confidence'){
     return '⚠️ AI无法确定'
       + (a.alt && a.alt.label ? ' <small>最接近：' + esc(a.alt.label) + ' ' + Number(a.alt.score).toFixed(2) + '</small>' : '')
@@ -1444,6 +1485,7 @@ function aiFromPhoto(p){
   return { status: p.ai_status, label: p.ai_label, label_raw: p.ai_label_raw, score: p.ai_score,
            msg: p.ai_msg, alt: p.ai_alt, corrected: !!p.ai_corrected, engine: p.ai_engine,
            backend: p.ai_backend, low_conf_threshold: p.ai_low_conf_threshold, cost_ms: p.ai_cost_ms,
+           label_manual_match: p.ai_label_manual_match, label_manual_origin: p.ai_label_manual_origin,
            features: {}, filename: p.name, request_id: p.request_id };
 }
 function renderAiPanel(){
@@ -1538,7 +1580,7 @@ function autoInferNew(photos){
 function pickFixTarget(name, rid){
   _aiTarget = { filename: name || null, request_id: rid || null };
   const row = $('ai_fix_row'); if (row) row.style.display = 'flex';
-  seedAiLabels(_aiLabels);
+  seedAiLabels(_aiLabels, _aiLearned);
   if (name){
     inferPhoto(name, null, false).then(a => { if (a) refresh(); });
   } else renderAiPanel();
@@ -2090,7 +2132,7 @@ function updateStatus(st){
     }
   }
   // week8: 标签表来自后端（前后端共用同一份）；模型版本号（引擎）也以后端为准；本次采集的推理结果同步到面板
-  if (st.ai_labels) seedAiLabels(st.ai_labels);
+  if (st.ai_labels){ _aiLearned = st.ai_labels_learned || []; seedAiLabels(st.ai_labels, _aiLearned); }
   if (st.ai_engine && st.ai_engine !== _aiEngine){ _aiEngine = st.ai_engine; renderAiPanel(); }
   const aiCur = (_capResult && _capResult.name) || (_aiTarget && _aiTarget.filename) || (_ai && _ai.filename) || null;
   if (st.ai && (!aiCur || st.ai.filename === aiCur)){
@@ -4425,14 +4467,30 @@ async function vfRenderEvidence(week){
   const ps=(s.photos||{}).photos||[];
   const stored=ps.filter(function(p){return p.status==='stored'&&p.name;});
   const allToday=stored.filter(function(p){return vfIsToday(p.ts_ms);});   // 只有今天新抓拍才算"本次证据"
+  // 按周主题挑照片——不再让 W2/W7/W8 三周共用同一批 slice(0,3)（那会看起来"沿用上一周"）：
+  //   W8 是"视觉推理→可理解反馈"周，优先展示带 AI 标签/人工修正的那几张（用户圈出的证据）；
+  //   W7 识别周优先有 ai_label 的；W2 抓拍周用最新真实抓拍。
+  // 一律排除近全黑(灰度<8)的失败图，避免把黑图当证据。
+  const vfWeekPics=function(w){
+    // 排除近全黑(灰度<20)的遮挡失败图——它不能当"可理解反馈"的证据
+    const base=allToday.filter(function(p){return Number(p.avg_gray||0)>=20;});
+    const withLabel=base.filter(function(p){return p.ai_label||p.ai_corrected;});
+    // 人工修正过的排最前（用户已确认理解的那几张），其次其它有标签的
+    const rank=function(a,b){ return (b.ai_corrected?1:0)-(a.ai_corrected?1:0); };
+    if(w===8 && withLabel.length) return withLabel.slice().sort(rank).slice(0,3);
+    if(w===7 && withLabel.length) return withLabel.slice().sort(rank).slice(0,3);
+    return base.slice(0,3);
+  };
+  const photoWeekNo = single ? week : 8;      // 单周按本周挑；全部汇总以 W8 视觉推理图为代表
+  const evidencePics = vfWeekPics(photoWeekNo);
   // 顶部头图：全部汇总可用最新一张做总览；单周导出时只有抓拍/识别周(W2/W7/W8)才放，
   // 其它操作周(按键/语音/迁移等)放抓拍图只会误导、看起来千篇一律，改为不放。
   const headerWanted = !single || (week===2||week===7||week===8);
-  const latest = headerWanted ? (allToday.slice(0,1)[0] || null) : null;  // 优先今天的；没有就空，不用历史图冒充
+  const latest = headerWanted ? (evidencePics.slice(0,1)[0] || null) : null;  // 本周证据图；没有就空，不用历史图冒充
   let photoImg=null;
   if(latest) photoImg=await vfLoadImage('./photos/'+encodeURIComponent(latest.name));
-  // 预加载今天的前 3 张真实照片（用于抓拍/识别类周的"现场照片"栏）
-  const todayPhotos=allToday.slice(0,3);
+  // 预加载本周证据照片（用于抓拍/识别类周的"现场照片"栏）
+  const todayPhotos=evidencePics;
   const todayImgs=await Promise.all(todayPhotos.map(function(p){return vfLoadImage('./photos/'+encodeURIComponent(p.name));}));
 
   const W=1000, pad=36, inner=W-2*pad;
@@ -4853,8 +4911,43 @@ function initNavUX(){
   // 5) Esc 也能关闭主动询问弹窗（原来只有 obs 面板支持 Esc）
   document.addEventListener('keydown', function(e){ if (e.key === 'Escape'){ try { hideProactivePrompt(); } catch(_){} } });
 }
+// ============ AI 助手聊天区高度可调（拖拽 / 撑高截图 / 记忆）============
+// 默认 360px；拖动底部分隔条调整，localStorage 记住；"撑高截图"自动长到刚好装下全部对话。
+const CHAT_H_KEY='imu_chat_panel_h';
+function chatPanelSet(h){
+  const p=$('chat_panel'); if(!p) return;
+  const max=Math.round(window.innerHeight*0.82);
+  h=Math.max(220, Math.min(max, h));
+  p.style.height=h+'px';
+  try{ localStorage.setItem(CHAT_H_KEY, String(h)); }catch(_){}
+}
+function chatResizeReset(){ chatPanelSet(360); showToast('ok','聊天区已还原默认高度'); }
+function chatResizeFit(){
+  const p=$('chat_panel'), msgs=$('chat_msgs'); if(!p||!msgs) return;
+  // 目标 = 当前高度 + (内容实际高度 - 可视高度) + 余量，让所有气泡一次看全，方便整段截图
+  const extra=Math.max(0, msgs.scrollHeight-msgs.clientHeight)+40;
+  chatPanelSet(p.offsetHeight+extra);
+  showToast('ok','已撑高到刚好装下全部对话，可直接整段截图');
+}
+function initChatResize(){
+  const p=$('chat_panel'), bar=$('chat_resize'); if(!p||!bar) return;
+  try{ const saved=parseInt(localStorage.getItem(CHAT_H_KEY),10); if(saved>0) chatPanelSet(saved); }catch(_){}
+  let startY=0, startH=0, dragging=false;
+  const move=function(ev){
+    if(!dragging) return;
+    const y=ev.touches?ev.touches[0].clientY:ev.clientY;
+    chatPanelSet(startH+(y-startY));
+    ev.preventDefault();
+  };
+  const up=function(){ dragging=false; document.body.style.userSelect=''; };
+  bar.addEventListener('mousedown',function(ev){ dragging=true; startY=ev.clientY; startH=p.offsetHeight; document.body.style.userSelect='none'; ev.preventDefault(); });
+  bar.addEventListener('touchstart',function(ev){ dragging=true; startY=ev.touches[0].clientY; startH=p.offsetHeight; document.body.style.userSelect='none'; },{passive:false});
+  document.addEventListener('mousemove',move); document.addEventListener('touchmove',move,{passive:false});
+  document.addEventListener('mouseup',up); document.addEventListener('touchend',up);
+}
 // ============ DOMContentLoaded: 所有顶层初始化调用集中在此，避免 DOM 未就绪导致 JS 崩溃 ============
 document.addEventListener('DOMContentLoaded', function(){
+  initChatResize();                               // AI 聊天区高度可调（拖拽/记忆）
   initNavUX();                                    // UI 重构：分类视图切换 / 返回顶部 / 遮罩外部关闭
   renderChecklist();                              // 每周验证清单：渲染 18 周可勾选步骤
   initChart();                                    // week7: ECharts / Canvas fallback 初始化
