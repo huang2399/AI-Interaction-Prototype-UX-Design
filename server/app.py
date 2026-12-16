@@ -5536,6 +5536,11 @@ PHOTO_KEYWORDS = {"拍照", "拍张", "拍张照", "拍个照", "拍一张", "�
                   "采集", "照相", "相机", "拍摄", "抓拍", "capture",
                   "照片", "帮我拍", "帮拍", "来一张", "来张",
                   "张照"}
+# week4 计分指令：「查看上次数据」= 回读已有记录、绝不产生新照片（区别于「重新采集一次」）。
+# 必须优先于 PHOTO_KEYWORDS 命中，否则「查看上次数据/上次照片」会被误判成拍照。
+LAST_DATA_KEYWORDS = {"查看上次数据", "上次数据", "查看上次", "上次照片", "上一次照片",
+                      "看上次", "看上次数据", "历史数据", "查看历史数据", "上一次的数据",
+                      "查看上次照片", "show last data", "last data"}
 
 # ---- week6: clarification of unclear / garbled intents ----
 # Exact wording required by the spec: guide the user instead of guessing.
@@ -6009,6 +6014,44 @@ def _do_tts(text, output_path):
         return False
 
 
+def _last_data_reply():
+    """week4「查看上次数据」离线回复：从台账回读最近一条真实采集，绝不产生新照片。
+
+    计分点（docs/week4_ai_ble.md、W4 任务卡）：
+      * 返回的是【旧】时间——上次采集发生在本条指令之前；
+      * 本条指令不触发 take_photo，画廊不新增记录；
+      * 台账为空时如实说没有，不编造。
+    """
+    with ledger_lock:
+        entries = [e for e in ledger if VALID_PHOTO_RE.match(e.get("name") or "")
+                   or e.get("status") == "failed"]
+    stored = [e for e in entries if e.get("status") == "stored" and e.get("name")]
+    if not stored:
+        return {"reply": ("目前还没有已入库的采集记录，所以没有“上次数据”可回读。"
+                          "本次查询没有触发拍照。你可以对我说“帮我拍张照”先拍一张。"),
+                "tool_used": None, "is_last_data": True}
+    e = max(stored, key=lambda x: (x.get("ts_ms") if x.get("ts_ms") is not None
+                                   else int(float(x.get("ts") or 0) * 1000)))
+    ms = e.get("ts_ms")
+    if ms is None:
+        ms = int(float(e.get("ts") or 0) * 1000)
+    stamp = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(ms / 1000.0))
+    rid = e.get("request_id") or "无"
+    trigger = e.get("trigger") or "web"
+    collected = e.get("collected_at") or e.get("collected_at_ms")
+    collect_line = f"\n📥 板端采集：{collected}" if collected else "\n📥 板端采集：未上报"
+    return {"reply": (
+        "这是【上一次】已入库的采集记录（旧数据，不是刚刚拍的）：\n"
+        f"📷 文件：{e.get('name')}\n"
+        f"🕒 入库时间：{stamp}.{ms % 1000:03d}\n"
+        f"🔗 任务 ID：{rid}\n"
+        f"🎯 触发来源：{trigger}"
+        f"{collect_line}\n"
+        "✅ 本次只是回读历史记录，没有产生新照片、也没有下发拍照指令。\n"
+        "如需新采集，请对我说“重新采集一次”。"),
+        "tool_used": None, "is_last_data": True}
+
+
 def _do_ai_chat(user_msg: str, request_id=None):
     """Core chat logic: clarification → keyword matching → tool execution →
     LLM fallback → reply.
@@ -6024,6 +6067,14 @@ def _do_ai_chat(user_msg: str, request_id=None):
     def _stale_result():
         print(f"[TASK] request_id={request_id} 结果已作废（用户已停止或发起了新任务），丢弃不返回")
         return {"reply": "", "tool_used": None, "cancelled": True}
+
+    # ---- week4 计分指令：「查看上次数据」优先命中（含"照片"字样，必须在 PHOTO 之前）----
+    # 只回读旧记录、不触发拍照；这正是与「重新采集一次」区分开的关键得分点。
+    if any(kw.lower() in user_msg.lower() for kw in LAST_DATA_KEYWORDS):
+        if _stale():
+            return _stale_result()
+        print(f"[TASK] request_id={request_id} 命中『查看上次数据』→ 离线回读台账，不拍照")
+        return _last_data_reply()
 
     msg_lower = user_msg.lower()
     for kw in UNSUPPORTED_KEYWORDS:
@@ -6104,7 +6155,7 @@ def _do_ai_chat(user_msg: str, request_id=None):
 
     resp, elapsed1 = _call_llm_with_retry(messages, CHAT_TOOLS, retries=1)
     if "error" in resp:
-        return {"reply": _friendly_error(resp["error"]), "tool_used": None}
+        return {"reply": _friendly_error(resp["error"], user_msg), "tool_used": None}
 
     if _stale():
         return _stale_result()
@@ -6139,7 +6190,7 @@ def _do_ai_chat(user_msg: str, request_id=None):
         if _stale():
             return _stale_result()
         if "error" in resp2:
-            final_reply = f"工具已执行，但AI回复生成失败：{_friendly_error(resp2['error'])}"
+            final_reply = f"工具已执行，但AI回复生成失败：{_friendly_error(resp2['error'], user_msg)}"
         else:
             choice2 = (resp2.get("choices") or [{}])[0]
             final_reply = choice2.get("message", {}).get("content", "") or "操作已完成。"
@@ -6212,18 +6263,31 @@ def _format_tool_reply(tool_name, result):
     return "操作已完成。"
 
 
-def _friendly_error(err_str):
-    """Map raw LLM errors to user-friendly messages."""
+def _friendly_error(err_str, user_msg=None):
+    """Map raw LLM errors to user-friendly messages.
+
+    `user_msg` (optional) lets the no-key message echo what the user actually
+    typed, so the reply no longer feels off-topic ("牛头不对马嘴").
+    """
     # No key on the VPS (common in classroom deployment): the graded commands
     # are answered by the local keyword engine and never reach the LLM. Only
     # free-form chat falls through, so guide the user instead of dumping the
     # raw English env-var error into the chat bubble.
     low = err_str.lower()
     if "not configured" in low or "llm_api_key" in low or "env" in low and "key" in low:
-        return ("当前是免密钥模式：作业要求的指令（帮我拍张照 / 现在状态怎么样 / 温度多少 / 没听清）"
-                "无需 API Key 就能用，请用这些指令或点下面的快捷按钮。"
-                "只有关键词以外的自由聊天才需要大模型 Key；要用语音，请在教室电脑上运行"
-                "「教室模式」，用浏览器自带语音完成，同样不需要 Key。")
+        head = ""
+        if user_msg:
+            snippet = user_msg.strip()[:40]
+            head = f"你说的是「{snippet}」——这句是自由聊天，不在免密钥指令表里，所以没法离线回答。\n"
+        return (head +
+                "当前是免密钥模式，能直接用的是这些作业指令：\n"
+                "• 帮我拍张照 / 重新采集一次 → 拍照\n"
+                "• 查看上次数据 → 回读旧记录（不拍照）\n"
+                "• 现在状态怎么样 → 查在线/IP/信号\n"
+                "• 温度多少 → 回答本系统不支持\n"
+                "• 没听清 / 帮我弄一下 → 澄清\n"
+                "也可以点下面的快捷按钮。要用语音，请在教室电脑上打开桌面「🎧 语音作业·教室模式」，"
+                "用浏览器自带语音完成，同样不需要 Key。")
     if "429" in err_str:
         return "当前AI服务繁忙（访问量过大），请稍后再试。"
     if "1302" in err_str:

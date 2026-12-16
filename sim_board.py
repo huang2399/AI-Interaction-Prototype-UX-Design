@@ -204,6 +204,26 @@ def poll_once():
     return status, task, lat
 
 
+def api_report_location(latitude, longitude, request_id=None, satellites=8):
+    """模拟板端 GPS 模块上报一条定位观测（可选，仅 --location 时调用）。
+
+    真实 ESP32-S3-EYE 没有 GPS 硬件，固件不调用此接口，所以线上默认是 no_fix。
+    这个开关只用于演示/验证 W10「本次有位置解」分支：fix=true 且绑定同一个
+    request_id，服务端才会把经纬度算作本次采集的位置，否则历史位置绝不顶替。
+    """
+    payload = {
+        "fix": True,
+        "latitude": float(latitude),
+        "longitude": float(longitude),
+        "satellites": int(satellites),
+        "collected_at_ms": now_ms(),
+    }
+    if request_id:
+        payload["request_id"] = request_id
+    status, body, lat = api_json("POST", "/device/upload_location", payload)
+    return status, body, lat
+
+
 def print_summary():
     print("\n" + "=" * 62)
     print("  sim_board.py -- 模拟板端访问统计")
@@ -243,6 +263,11 @@ def main():
     parser.add_argument("--no-trigger", action="store_true",
                         help="不模拟网页抓拍按钮（只做心跳/上传/ACK，不产生 capture_complete 指标）")
     parser.add_argument("--timeout", type=float, default=15.0, help="单次 HTTP 超时秒数，默认 15")
+    parser.add_argument("--location", nargs=2, type=float, metavar=("LAT", "LON"),
+                        default=None,
+                        help="演示 W10『本次有位置解』：每轮上报经纬度（绑定同一 request_id）。"
+                             "真实板无 GPS 时不加此参数，线上如实显示 no_fix。"
+                             "例：--location 22.5431 114.0579")
     args = parser.parse_args()
 
     BASE_URL = args.base_url.rstrip("/")
@@ -252,6 +277,8 @@ def main():
     log("照片来源 : %s (%d bytes)" % (photo_src, len(jpeg)))
     log("轮次/间隔: %s / %.1fs" % ("无限" if args.rounds == 0 else args.rounds, args.interval))
     log("抓拍模拟 : %s" % ("关闭" if args.no_trigger else "开启"))
+    log("定位模拟 : %s" % ("关闭（真实板无 GPS，线上如实 no_fix）" if not args.location
+                          else "开启 经纬度 %s,%s（演示 W10 有位置解分支）" % tuple(args.location)))
 
     # ---- 预热心跳：trigger_capture 要求设备 60s 内有心跳 ----
     st, _, _ = poll_once()
@@ -285,6 +312,14 @@ def main():
             if task:
                 log("  command : rid=%s cid=%s type=%s"
                     % (task.get("request_id"), task.get("command_id"), task.get("type")))
+
+            # 3a) 可选：模拟带 GPS 的板端上报一条定位，绑定本次 request_id。
+            #     服务端只把「同一 request_id 的位置」算作本次采集的位置（W10 边界用例①）。
+            if args.location:
+                lst, lbody, llat = api_report_location(
+                    args.location[0], args.location[1], request_id=rid)
+                log("  定位上报: HTTP %s fix=%s rid=%s [%.0fms]"
+                    % (lst, (lbody.get("location_state") or {}).get("fix"), rid, llat))
 
             # 3) 上传 JPEG（与 ESP32 固件的 multipart 字段一致）
             st, body, lat = api_upload_photo(

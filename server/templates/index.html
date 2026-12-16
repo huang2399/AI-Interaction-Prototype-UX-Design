@@ -2214,7 +2214,7 @@ function renderGallery(photos){
       '<div class="prow psub mono ptimes" title="采集时间：只有开发板主动上报才有；没有就留空，绝不拿接收时间冒充"><span>📥 板端采集 '+(p.collected_at ? esc(p.collected_at) : '—（开发板未上报）')+'</span></div>'+
       '<div class="prow psub mono ptimes" title="服务器收到这张图的时间，以此为准；传输延迟=接收−采集"><span>🛰 服务器接收 '+esc(p.received_at || when)+(p.upload_latency_ms!=null?(' · 传输用时 '+p.upload_latency_ms+' 毫秒'):'')+'</span></div>'+
       dispLine+
-      '<div class="prow psub" title="'+(p.location_fix ? '这次抓拍拿到了定位（和这条记录绑定）' : '这次抓拍没有定位数据，不用旧位置顶替（真实情况就是没有）')+'"><span class="'+(p.location_fix?'':'w10-nofix')+'">📍 '+(p.location_fix ? ('已定位 '+(((p.location||{}).latitude!=null) ? ((p.location||{}).latitude+', '+(p.location||{}).longitude) : '经纬度 —')) : '本次没有定位数据')+'</span></div>'+
+      '<div class="prow psub" title="'+(p.location_fix ? '这次抓拍拿到了定位（和这条记录绑定）' : '本开发板（ESP32-S3-EYE）没有 GPS 模块，固件不上报经纬度；系统如实标记 no_fix，且不用历史位置顶替——这是第10周"观测与状态分离"的正确表现，不是故障')+'"><span class="'+(p.location_fix?'':'w10-nofix')+'">📍 '+(p.location_fix ? ('已定位 '+(((p.location||{}).latitude!=null) ? ((p.location||{}).latitude+', '+(p.location||{}).longitude) : '经纬度 —')) : '本次无定位（开发板无 GPS 模块 · 正常，不用旧位置顶替）')+'</span></div>'+
       '<div class="prow psub"><span><button class="btn-mini" onclick="openObsPanel(\''+w10Arg(p.request_id)+'\',\''+w10Arg(p.name)+'\')" title="并排查看：原图 + 采集/接收/查看三个时间 + 识别耗时 + 定位">🔍 查看原始数据对照</button></span></div>'+
       dvRow + aiCardLine(p)+'</div></div>';
   }).join('');

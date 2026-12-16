@@ -105,10 +105,11 @@
         <select id="micSel" title="当前系统默认输入设备会被语音识别使用">
           <option value="">正在读取麦克风列表…</option>
         </select>
+        <button class="btn btn-primary" onclick="setDefaultMic()">🎧 设为默认输入</button>
         <button class="btn" onclick="openSoundSettings()">⚙️ 打开声音设置</button>
         <button class="btn" onclick="refreshMics()">🔄 刷新</button>
       </div>
-      <div class="hint" id="micHint">蓝牙耳机配对后，在 Windows 声音设置里把它设为"默认输入设备"，网页语音识别就会用它收音。</div>
+      <div class="hint" id="micHint">蓝牙耳机随时都能连：先打开本页也行，连好耳机后点「🎧 设为默认输入」即可（不必重开本页）。若自动设置失败，点「⚙️ 打开声音设置」手动选一次。</div>
 
       <button class="ptt" id="ptt" onclick="toggleListen()">🎤 点一下开始说话 · 再点一下结束</button>
       <div class="hint" id="asrHint">点一下开始，对着蓝牙耳机说"帮我拍张照"，说完再点一下（或停顿后自动结束）。</div>
@@ -248,6 +249,18 @@
     try{ window.location.href='ms-settings:sound'; }
     catch(e){ bubble('打不开系统设置，请手动：开始菜单 → 设置 → 系统 → 声音','sys'); }
   }
+  function setDefaultMic(){
+    hint('micHint','正在把蓝牙耳机设为默认输入…');
+    fetch('./api/set-default-mic',{cache:'no-store'})
+      .then(function(r){return r.json();})
+      .then(function(d){
+        if(d.ok){ hint('micHint','✅ '+(d.detail||'已设为默认输入')+' — 现在可以点语音按钮说话了。','ok');
+                  bubble('🎧 蓝牙耳机已设为默认输入，可以开始语音。','sys'); }
+        else { hint('micHint','自动设置未成功：'+(d.detail||d.msg||'')+' 请点「⚙️ 打开声音设置」手动选一次。','err'); }
+        refreshMics();
+      })
+      .catch(function(e){ hint('micHint','自动设置失败：'+e.message+' 请点「⚙️」手动设置。','err'); });
+  }
 
   // ---- Web Speech API (browser-native, no key) ----
   function checkAsr(){
@@ -331,6 +344,7 @@
   checkProxy(); loadPhotos(); refreshMics(); checkAsr();
   window.quick=quick; window.stopTask=stopTask; window.sendCommand=sendCommand;
   window.refreshMics=refreshMics; window.openSoundSettings=openSoundSettings;
+  window.setDefaultMic=setDefaultMic;
   window.toggleListen=toggleListen; window.toggleTts=toggleTts;
   window.loadPhotos=loadPhotos; window.loadStatus=loadStatus;
   setInterval(checkProxy, 15000);

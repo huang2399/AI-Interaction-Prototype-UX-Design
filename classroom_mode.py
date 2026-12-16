@@ -25,6 +25,7 @@ import argparse
 import base64
 import json
 import os
+import subprocess
 import sys
 import threading
 import urllib.error
@@ -99,6 +100,23 @@ class ClassroomHandler(BaseHTTPRequestHandler):
                              "hint": "检查教室电脑是否能上网、VPS 是否在线"})
 
     # ---------- routes ----------
+    def _set_default_mic(self):
+        """运行 set_default_mic.ps1，把蓝牙 Hands-Free 设为默认输入。"""
+        ps1 = os.path.join(HERE, "set_default_mic.ps1")
+        if not os.path.exists(ps1):
+            self._json(200, {"ok": False, "msg": "找不到 set_default_mic.ps1"})
+            return
+        try:
+            out = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                 "-WindowStyle", "Hidden", "-File", ps1],
+                capture_output=True, text=True, timeout=30)
+            text = (out.stdout or "").strip() or (out.stderr or "").strip()
+            ok = out.returncode == 0
+            self._json(200, {"ok": ok, "code": out.returncode, "detail": text[:300]})
+        except Exception as e:  # noqa: BLE001
+            self._json(200, {"ok": False, "msg": "运行失败: %s" % e})
+
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path in ("/", "/index.html", "/classroom.html"):
@@ -107,6 +125,10 @@ class ClassroomHandler(BaseHTTPRequestHandler):
                     self._send(200, f.read())
             except OSError as e:
                 self._send(500, "找不到 classroom.html: %s" % e)
+            return
+        # 本地端点：把当前蓝牙 Hands-Free 设为默认输入（耳机后连时可随时再点）
+        if path == "/api/set-default-mic":
+            self._set_default_mic()
             return
         if path.startswith("/api/") or path.startswith("/photos/"):
             self._proxy("GET")
