@@ -344,6 +344,9 @@
 **截图清单**：① 运行位置表 ② 断网前后对比 ③ 能力不可用提示
 
 **证据粘贴区**
+> 📌 **带截图的完整证据图**（真实 API + 已归档截图合成，可直贴报告、重启不丢）：
+> ![W13 验证证据·带截图](evidence/week13_验证证据_带截图.png)
+
 ![W13 步骤1：运行位置表（自己勾）](evidence/week13_step1_selfcheck.png)
 ![W13 模拟断网：IMU 波形与数据新鲜度仍在](evidence/week13_offline_live_imu.png)
 ![W13 恢复网络：提示消失](evidence/week13_restore_live_imu.png)
@@ -392,6 +395,9 @@
 **截图清单**：① 连点两次的仪表盘 ② 取消后的状态 ③ 恢复网络后的状态 ④ 异常序列记录
 
 **证据粘贴区**
+> 📌 **带截图的完整证据图**（真实 API + 已归档截图合成）：
+> ![W15 验证证据·带截图](evidence/week15_验证证据_带截图.png)
+
 ![W15 发起任务后点停止：已停止、状态回 IDLE](evidence/week15_stop_task_toast.png)
 ![W15 步骤2/3/4（自己勾）](evidence/week15_steps_selfcheck.png)
 
@@ -422,6 +428,9 @@
 **截图清单**：① `sim_board.py` 统计输出 ② 同伴测试记录表 ③ 两轮对照 / 问题—证据—建议表
 
 **证据粘贴区**
+> 📌 **带截图的完整证据图**（含 sim_board 20轮真实指标 100%/453ms）：
+> ![W16 验证证据·带截图](evidence/week16_验证证据_带截图.png)
+
 > 已代跑 W16 要求的真实压测：`python sim_board.py --rounds 20 --interval 3`，输出见 `evidence/week16_sim_board_run.txt`。**上传成功率 100%（20/20）**、全链路平均延迟 453.1ms、GET poll 21 次 / trigger 20 次 / upload 20 次 / ack 18 次。同伴测试与"问题—证据—修改建议"表仍需本人完成。
 
 > 在此插入截图与表格
@@ -442,6 +451,9 @@
 **截图清单**：① `test_run.py` 运行输出 ② 生成的 `operation.log` ③ 修改前后对照（diff 或两段代码）
 
 **证据粘贴区**
+> 📌 **带截图的完整证据图**（含 test_run 四类状态真实输出）：
+> ![W17 验证证据·带截图](evidence/week17_验证证据_带截图.png)
+
 > 已代跑 W17 要求的迁移演示：`python migration_demo/test_run.py`，输出见 `evidence/week17_test_run_output.txt`，生成的 `operation.log` 见 `evidence/week17_operation_after_run.log`。记录了 attempt/success/failed/locked 四类状态与耗时（154ms 成功、81ms 超时失败）。"做一处小修改再跑一次"仍需本人完成。
 
 > 在此插入 3 张截图
@@ -461,6 +473,9 @@
 **截图清单**：① 正常任务整页 ② 失败任务整页 ③ 恢复后状态 ④ 本汇总表（填完的状态栏）
 
 **证据粘贴区**
+> 📌 **带截图的完整证据图**（真实 API + 已归档截图合成）：
+> ![W18 验证证据·带截图](evidence/week18_验证证据_带截图.png)
+
 > 在此插入截图
 
 ---
