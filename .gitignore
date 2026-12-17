@@ -92,3 +92,5 @@ server/test_chat.py
 # ---------------- 例外：必须保留的文本文件 ----------------
 !requirements.txt
 !README.md
+
+*.miora
