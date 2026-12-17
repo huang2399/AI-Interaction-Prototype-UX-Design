@@ -39,8 +39,11 @@ Function ServerUp()
     On Error Resume Next
     Dim x
     Set x = CreateObject("MSXML2.XMLHTTP")
-    x.Open "GET", "http://127.0.0.1:8765/api/status", False
-    x.setTimeouts 1200, 1200, 1200, 1200
+    ' Probe the LOCAL page, not /api/status: the latter proxies to the VPS and can
+    ' time out while the server is actually up, which used to spawn a second
+    ' pythonw on the same port (ERR_EMPTY_RESPONSE). "/" is served locally.
+    x.Open "GET", "http://127.0.0.1:8765/", False
+    x.setTimeouts 2500, 2500, 2500, 2500
     x.Send
     ServerUp = (Err.Number = 0 And x.Status = 200)
     Err.Clear
