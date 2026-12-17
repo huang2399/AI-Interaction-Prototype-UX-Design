@@ -232,6 +232,8 @@
 **截图清单**：① 偏好面板（never_ask）② 低分时的黄条/状态 ③ `api/preferences` JSON
 
 **证据粘贴区**（2026-12-16 输入证据截图）
+![W9 步骤4：改回 low_conf_only 可恢复弹窗](evidence/week09_step4_selfcheck.png)
+
 
 ![W9 交互提醒偏好与决策链](evidence/week09_reminder_preference.jpg)
 ![W9 画面过暗主动询问重拍](evidence/week09_retake_prompt.jpg)
@@ -255,6 +257,9 @@
 **截图清单**：① 数据新鲜度面板 ② 观测对照弹窗 ③ `api/observation` JSON
 
 **证据粘贴区**（2026-12-16 输入证据截图）
+![W10 观测面板：顶部采集ID与查看原图（已修复可点击）](evidence/week10_obs_panel_capid_question.jpg)
+![W10 三项自己勾步骤](evidence/week10_steps_selfcheck.png)
+
 
 ![W10 区分传感器观测与当前状态](evidence/week10_observation_vs_state.png)
 ![W10 照片卡片时间（修复前 UTC 写法）](evidence/week10_photo_time_before_tzfix.png)
@@ -278,6 +283,10 @@
 **截图清单**：① 上下文与证据面板 ② 三层对照弹窗 ③ 遮挡样例的上下文表述
 
 **证据粘贴区**
+![W11 上下文与证据：规则表/绑定/轮询2s](evidence/week11_context_rules_evidence.png)
+![W11 交互上下文：已知事实/待确认/追问](evidence/week11_interaction_context.png)
+![W11 两项自己勾步骤](evidence/week11_steps_selfcheck.png)
+
 > 在此插入 3 张截图
 
 ---
@@ -297,6 +306,12 @@
 **截图清单**：① v1 ② v2（保存后）③ 撤回/恢复默认 ④ `api/preferences` JSON
 
 **证据粘贴区**
+![W12 保存偏好→版本 v2](evidence/week12_pref_save_v2.jpg)
+![W12 恢复默认→版本 v1](evidence/week12_pref_reset_v1.jpg)
+![W12 撤回修改→版本 v3](evidence/week12_pref_undo_v3.jpg)
+
+> 版本链已由 `api/preferences` 复核：13:50:02 保存→v2、13:51:14 撤回→v3、13:51:24 恢复默认→v1，与三张截图一致。
+
 > 在此插入 4 张截图
 
 ---
@@ -318,6 +333,10 @@
 **截图清单**：① 运行位置表 ② 断网前后对比 ③ 能力不可用提示
 
 **证据粘贴区**
+![W13 步骤1：运行位置表（自己勾）](evidence/week13_step1_selfcheck.png)
+![W13 模拟断网：IMU 波形与数据新鲜度仍在](evidence/week13_offline_live_imu.png)
+![W13 恢复网络：提示消失](evidence/week13_restore_live_imu.png)
+
 > 在此插入截图 + 能力表
 
 ---
@@ -338,6 +357,11 @@
 **截图清单**：① 断网时队列 ② `api/network/status` ③ 恢复后队列归零 ④ 补传时间记录
 
 **证据粘贴区**
+![W14 模拟断网：待发送 3 条、本地已保存/远端待接收](evidence/week14_offline_pending3_gallery.jpg)
+![W14 恢复网络：自动补传、待发送归零](evidence/week14_restore_gallery.jpg)
+
+> `api/network/status` 复核：offline=false、pending=0、delivered=7、queued=4、**resent=4**（发生过补传，不是默认空队列）。
+
 > 在此插入 4 张截图
 
 ---
@@ -357,6 +381,9 @@
 **截图清单**：① 连点两次的仪表盘 ② 取消后的状态 ③ 恢复网络后的状态 ④ 异常序列记录
 
 **证据粘贴区**
+![W15 发起任务后点停止：已停止、状态回 IDLE](evidence/week15_stop_task_toast.png)
+![W15 步骤2/3/4（自己勾）](evidence/week15_steps_selfcheck.png)
+
 > 在此插入 4 张截图
 
 ---
@@ -384,6 +411,8 @@
 **截图清单**：① `sim_board.py` 统计输出 ② 同伴测试记录表 ③ 两轮对照 / 问题—证据—建议表
 
 **证据粘贴区**
+> 已代跑 W16 要求的真实压测：`python sim_board.py --rounds 20 --interval 3`，输出见 `evidence/week16_sim_board_run.txt`。**上传成功率 100%（20/20）**、全链路平均延迟 453.1ms、GET poll 21 次 / trigger 20 次 / upload 20 次 / ack 18 次。同伴测试与"问题—证据—修改建议"表仍需本人完成。
+
 > 在此插入截图与表格
 
 ---
@@ -402,6 +431,8 @@
 **截图清单**：① `test_run.py` 运行输出 ② 生成的 `operation.log` ③ 修改前后对照（diff 或两段代码）
 
 **证据粘贴区**
+> 已代跑 W17 要求的迁移演示：`python migration_demo/test_run.py`，输出见 `evidence/week17_test_run_output.txt`，生成的 `operation.log` 见 `evidence/week17_operation_after_run.log`。记录了 attempt/success/failed/locked 四类状态与耗时（154ms 成功、81ms 超时失败）。"做一处小修改再跑一次"仍需本人完成。
+
 > 在此插入 3 张截图
 
 ---

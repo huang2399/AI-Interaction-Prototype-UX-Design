@@ -268,6 +268,9 @@ button.btn:disabled{opacity:.4; cursor:not-allowed; filter:none;}
   color:var(--cyan); background:rgba(34,211,238,.12); border-bottom:1px solid rgba(34,211,238,.3);}
 .obs-head .obs-rid{margin-left:auto; font-size:10.5px; font-weight:600; color:var(--dim2);
   font-family:Consolas,monospace; max-width:290px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.obs-rid-link{cursor:pointer; border:1px solid rgba(34,211,238,.35); background:rgba(34,211,238,.12); color:var(--cyan);
+  font:inherit; font-size:10.5px; padding:3px 7px; border-radius:6px; max-width:290px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.obs-rid-link:hover{background:rgba(34,211,238,.25);}
 .obs-x{cursor:pointer; border:none; background:transparent; color:var(--dim); font-size:15px; font-weight:800; padding:0 2px;}
 .obs-body{padding:14px 15px 6px; font-size:13px; line-height:1.65;}
 .obs-sec{margin-top:13px; padding-top:11px; border-top:1px dashed var(--line);}
@@ -2275,6 +2278,7 @@ const W10_STATE_CLS = {online:'ok', ready:'ok', capturing:'warn', stale:'warn',
                        offline:'err', fail:'err', no_data:'dim', unknown:'dim'};
 const W10_SRC_NAME = {imu:'IMU 加速度计', camera:'摄像头 / 抓拍', location:'定位 GNSS', device:'设备心跳(网络)'};
 let _w10ImuStatus = '', _w10Policy = null, _w10AckKey = null, _w10ObsRid = null, _w10ObsName = null;
+let _w10ObsCurRid = null, _w10ObsCurName = null, _w10ObsCurUrl = null;  // 当前渲染的这条观测记录（修复"查看原图/请先选择"）
 
 function w10Cls(s){ return W10_STATE_CLS[s] || 'dim'; }
 function w10Txt(s){ return W10_STATE_TEXT[s] || (s || '未知'); }
@@ -2414,9 +2418,25 @@ function maybeReportDisplay(photos){
   _w10AckKey = key;
   reportDisplayAck(first.request_id, first.name);
 }
+// week10 修复：观测面板里"采集记录"只会显示、没有勾选框——它本来就不是要勾的项，
+// 而是 W10 步骤1/2 让你"看"的证据。真正要勾的是每周清单卡里的方框。
+// 顶部入口打开时没有显式 rid，用当前渲染出的这条记录兜底，不再误报"请先选择一条采集记录"。
+function obsOpenPhoto(){
+  if (_w10ObsCurUrl){
+    window.open(_w10ObsCurUrl, '_blank', 'noopener');
+    return;
+  }
+  if (_w10ObsCurName){
+    window.open('./photos/' + encodeURIComponent(_w10ObsCurName), '_blank', 'noopener');
+    return;
+  }
+  showToast('err', '这条记录的原图已清理，只剩时间与来源元数据');
+}
 function reportDisplayAckFromPanel(){
-  if (!_w10ObsRid && !_w10ObsName){ showToast('err', '请先选择一条采集记录'); return; }
-  reportDisplayAck(_w10ObsRid, _w10ObsName).then(function(){
+  const rid = _w10ObsRid || _w10ObsCurRid;
+  const nm  = _w10ObsName || _w10ObsCurName;
+  if (!rid && !nm){ showToast('err', '请先抓拍一张照片，再打开观测对照'); return; }
+  reportDisplayAck(rid, nm).then(function(){
     showToast('ok', '✅ 已上报展示刷新时间（displayed_at）');
     loadObsPanel(false);
   });
@@ -2455,12 +2475,26 @@ function renderObsPanel(d){
   d = d || {};
   const p = d.photo || {};
   const ridTag = $('obs_rid');
-  if (ridTag) ridTag.innerText = p.request_id ? ('🔗 ' + p.request_id) : '（未指定：显示最近一条）';
+  // week10 修复：顶部 request_id 之前是纯文本，看着像链接却点不了。
+  // 现在改成真按钮——点它打开这条采集对应的原图（画廊同源 /photos/），没有原图就跳到画廊对应卡片。
+  if (ridTag){
+    if (p.request_id){
+      ridTag.innerHTML = '<button type="button" class="obs-rid-link" title="点此查看这条采集记录对应的原始照片" '
+        + 'onclick="obsOpenPhoto()">🔗 ' + esc(p.request_id) + ' · 查看原图</button>';
+    } else {
+      ridTag.innerText = '（未指定：显示最近一条）';
+    }
+  }
+  // 记住当前这条记录，供"查看原图"和"我已看到这张图"按钮使用——从顶部入口打开时也有目标，不再报"请先选择"
+  _w10ObsCurRid = p.request_id || null;
+  _w10ObsCurName = p.name || null;
+  _w10ObsCurUrl  = p.url || null;
   let h = '';
   if (!p.available){
     h = '<div class="obs-note warn">' + esc(p.note || '暂无可对照的照片（先抓拍一次）') + '</div>';
   } else {
-    if (p.url) h += '<img class="obs-img" src="' + p.url + '" alt="' + esc(p.name || '') + '" onerror="obsImgFail(this)">';
+    if (p.url) h += '<img class="obs-img" src="' + p.url + '" alt="' + esc(p.name || '') + '" title="点开查看原图" '
+      + 'onclick="obsOpenPhoto()" onerror="obsImgFail(this)" style="cursor:zoom-in">';
     else h += '<div class="obs-note warn">原图已清理（时间 / 位置 / 推理元数据仍完整保留）</div>';
     h += '<div class="obs-note">' + esc(p.name || '--') + ' · 状态 ' + esc(p.status || '--')
       + ' · 触发 ' + esc(labelTrigger(p.trigger)) + '</div>';
