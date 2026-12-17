@@ -2331,7 +2331,9 @@ function renderImuFreshness(d, offline){
           + 's 陈旧 / ' + esc(String(st.offline_threshold_sec)) + 's 丢失）' : '（' + esc(st.hint || '尚无观测') + '）')
       + '<br>📥 采集 ' + esc(latest ? (latest.collected_at || (latest.collected_at_ms ? latest.collected_at_ms + 'ms' : '--（板端未上报）')) : '--')
       + ' · 🛰 接收 ' + esc(latest ? (latest.received_at || latest.received_at_ms + 'ms') : '--')
-      + ' · 🖥 展示 ' + esc((d.display && d.display.displayed_at) || '--（未回执）');
+      + ' · 🖥 展示 ' + esc((d.display && d.display.displayed_at) || '--（未回执）')
+      + '<br><span style="color:var(--dim2)">说明：开发板静止不动时数值仍会 ±0.1~0.7 小幅抖动＝加速度计正常噪声，属正常现象；'
+      + '数据新鲜度只看"距上次上报的秒数"，不看数值是否变化。要测"数据陈旧"需让板端真正停止上报（断电/停传）。</span>';
   }
   if (offline) w10ImuPill('offline', st);
   w10NetNoData(d.network_but_no_data || null);
@@ -4162,7 +4164,8 @@ const VF_WEEKS = [
   {w:10,t:'区分传感器观测与当前状态',v:'sec-realtime',s:[
     '点「🔍 原始数据观测对照」或设备状态里的"数据新鲜度"，看每项观测/接收时间、数据年龄',
     '对照"最近上传""阈值""展示刷新回执 displayed_at"',
-    '设备在线但停一会儿不传 → 看"网络连通但无新数据"/陈旧判定',
+    '静止不动时 IMU 数值仍有 ±0.1~0.7 小幅抖动＝传感器正常噪声，不是板子在动；数据新鲜度只看"距上次上报秒数"',
+    '要验证"数据陈旧"：让板端真正停止上报（断电/停传），age_sec 才会增长到黄色(>5s)/红色(>10s)',
     '打开 api/observation 截图原始对照数据']},
   {w:11,t:'根据多源证据组织交互上下文',v:'sec-context',s:[
     '打开「🧩 系统上下文与证据」，看原始观测/派生状态/交互决策三层',
@@ -4247,6 +4250,22 @@ const VF_SHOTS = {
   16:'sim_board.py 统计输出 / 同伴测试记录 / 问题-证据-建议表',
   17:'test_run.py 输出 / operation.log / 修改前后对照',
   18:'正常任务整页 / 失败任务整页 / 未完成能力清单'
+};
+// 每周"已归档现场截图"——这些是用户逐周发的真实截图，已上传到 /photos/（web 可访问），
+// 导出证据图时自动嵌入到"现场照片"栏，解决"导出图里现场照片空着"的问题。
+// 只列真实归档的截图文件名；没有归档截图的周保持空白虚框（如实，不冒充）。
+const VF_ARCHIVED_SHOTS = {
+  4:['week04_chat_last_data.png','week04_chat_readback_note.png','week04_chat_vague_phrase.png','week04_chat_device_status.png'],
+  8:['week08_capture_manual_labeled.jpg','week08_capture_02.jpg','week08_capture_03.jpg'],
+  9:['week09_reminder_preference.jpg','week09_retake_prompt.jpg','week09_step4_selfcheck.png'],
+  10:['week10_observation_vs_state.png','week10_imu_still_142334.png','week10_imu_still_142353.png','week10_obs_panel_capid_question.jpg'],
+  11:['week11_context_rules_evidence.png','week11_interaction_context.png','week11_steps_selfcheck.png'],
+  12:['week12_pref_save_v2.jpg','week12_pref_reset_v1.jpg','week12_pref_undo_v3.jpg'],
+  13:['week13_step1_selfcheck.png','week13_offline_live_imu.png','week13_restore_live_imu.png'],
+  14:['week14_offline_pending3_gallery.jpg','week14_restore_gallery.jpg'],
+  15:['week15_stop_task_toast.png','week15_steps_selfcheck.png'],
+  16:['week16_17_18_steps.png'],
+  17:['week16_17_18_steps.png']
 };
 // 每周"三处对照"的 API 原始记录来源：从快照真实字段里取关键值画进证据图（不编造）
 // 格式：函数名(snapshot) → 若干 [标签, 值] 行
@@ -4516,10 +4535,14 @@ async function vfRenderEvidence(week){
     return base.slice(0,3);
   };
   const photoWeekNo = single ? week : 8;      // 单周按本周挑；全部汇总以 W8 视觉推理图为代表
-  const evidencePics = vfWeekPics(photoWeekNo);
+  // 归档截图优先：若本周有已归档的真实截图（用户逐周发的），直接用它做"现场照片"栏，
+  // 不再空着虚框，也不拿别的周的抓拍图冒充。没有归档截图才回退到当天抓拍图。
+  const archived = (single && VF_ARCHIVED_SHOTS[week]) ? VF_ARCHIVED_SHOTS[week] : null;
+  const archivedPics = archived ? archived.map(function(fn){ return {name:fn, archived:true}; }) : [];
+  const evidencePics = archivedPics.length ? archivedPics : vfWeekPics(photoWeekNo);
   // 顶部头图：全部汇总可用最新一张做总览；单周导出时只有抓拍/识别周(W2/W7/W8)才放，
   // 其它操作周(按键/语音/迁移等)放抓拍图只会误导、看起来千篇一律，改为不放。
-  const headerWanted = !single || (week===2||week===7||week===8);
+  const headerWanted = !single || (week===2||week===7||week===8) || archivedPics.length>0;
   const latest = headerWanted ? (evidencePics.slice(0,1)[0] || null) : null;  // 本周证据图；没有就空，不用历史图冒充
   let photoImg=null;
   if(latest) photoImg=await vfLoadImage('./photos/'+encodeURIComponent(latest.name));
@@ -4531,7 +4554,7 @@ async function vfRenderEvidence(week){
   const mc=document.createElement('canvas'), mg=mc.getContext('2d');
   mg.font='12px Consolas,monospace';
   // 先算每周高度：本周是否显示真实照片
-  const photoWeek=function(w){ return (w.w===2||w.w===7||w.w===8) && todayPhotos.length>0; };
+  const photoWeek=function(w){ return todayPhotos.length>0 && (archivedPics.length>0 || w.w===2||w.w===7||w.w===8); };
   const cardHs=weeks.map(function(w){ return vfWeekCardH(w, proofs, d, mg, inner, s, photoWeek(w)?todayPhotos.length:0); });
   // 无头图时给操作周留一块说明区，避免顶部只有标题显得空
   const handH = 176 + (photoImg?216:(single?92:0));
