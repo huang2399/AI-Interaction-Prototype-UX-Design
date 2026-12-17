@@ -1,0 +1,11 @@
+==================================================
+  op_log 迁移演示
+==================================================
+[OP_LOG] [2026-12-17T16:38:00] [photo_capture] [attempt] (0ms) -> device_id=ESP32-CAM-01
+[OP_LOG] [2026-12-17T16:38:00] [photo_capture] [success] (154ms) -> device_id=ESP32-CAM-01 | file=img_001.jpg
+[OP_LOG] [2026-12-17T16:38:00] [photo_capture] [attempt] (0ms) -> device_id=ESP32-CAM-02
+[OP_LOG] [2026-12-17T16:38:00] [photo_capture] [failed] (81ms) -> device_id=ESP32-CAM-02 | reason=timeout
+[OP_LOG] [2026-12-17T16:38:00] [photo_capture] [locked] (0ms) -> device_id=ESP32-CAM-01 | locked_until=1731489000
+
+[OK] 示例运行完毕。
+     日志文件位置: D:\esp_project\imu_web_demo\imu_web_demo\migration_demo\test_run.py/operation.log

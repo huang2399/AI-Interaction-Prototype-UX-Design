@@ -4290,13 +4290,32 @@ const VF_API_SOURCE = {
   18:function(s){const i=s.imu_data||{},n=s['network/status']||{};return [['imu_data.source',i.source],['network.mode',n.mode],['device_online',i.device_online]];}
 };
 const VF_KEY = 'imu_weekly_checklist_v1';
+const VF_KEY_BAK = 'imu_weekly_checklist_v1_bak';   // 勾选进度双备份：主key意外丢失时自动恢复
 const VF_PROOF_KEY = 'imu_weekly_proof_v1';
 // 证据档案柜：每导出一周就存一份，按周索引，绝不被下一周覆盖
 const VF_VAULT_KEY = 'imu_evidence_vault_v1';
 function vfVaultLoad(){ try { return JSON.parse(localStorage.getItem(VF_VAULT_KEY)) || {}; } catch(_){ return {}; } }
 function vfVaultSave(v){ try { localStorage.setItem(VF_VAULT_KEY, JSON.stringify(v)); return true; } catch(_){ return false; } }
-function vfLoad(){ try { return JSON.parse(localStorage.getItem(VF_KEY)) || {}; } catch(_){ return {}; } }
-function vfSave(d){ try { localStorage.setItem(VF_KEY, JSON.stringify(d)); } catch(_){} }
+function vfCount(d){ let n=0; for(const k in d){ if(d[k]) n++; } return n; }
+function vfLoad(){
+  try{
+    const main=JSON.parse(localStorage.getItem(VF_KEY))||{};
+    const bak=JSON.parse(localStorage.getItem(VF_KEY_BAK))||{};
+    // 主 key 项数少于备份 → 认为主 key 被误清，用备份恢复（只合并回来，绝不减少用户勾选）
+    if(vfCount(bak)>vfCount(main)){
+      const merged=Object.assign({},bak,main);
+      localStorage.setItem(VF_KEY, JSON.stringify(merged));
+      return merged;
+    }
+    return main;
+  }catch(_){ return {}; }
+}
+function vfSave(d){
+  try{
+    localStorage.setItem(VF_KEY, JSON.stringify(d));
+    localStorage.setItem(VF_KEY_BAK, JSON.stringify(d));  // 每次写都同步备份
+  }catch(_){}
+}
 function vfProofLoad(){ try { return JSON.parse(localStorage.getItem(VF_PROOF_KEY)) || {}; } catch(_){ return {}; } }
 function vfProofSave(d){ try { localStorage.setItem(VF_PROOF_KEY, JSON.stringify(d)); } catch(_){} }
 

@@ -1,0 +1,15 @@
+2026-11-13T11:18:24 | photo_capture | attempt | 0 | device_id=ESP32-CAM-01
+2026-11-13T11:18:24 | photo_capture | success | 150 | device_id=ESP32-CAM-01 | file=img_001.jpg
+2026-11-13T11:18:24 | photo_capture | attempt | 0 | device_id=ESP32-CAM-02
+2026-11-13T11:18:24 | photo_capture | failed | 80 | device_id=ESP32-CAM-02 | reason=timeout
+2026-11-13T11:18:24 | photo_capture | locked | 0 | device_id=ESP32-CAM-01 | locked_until=1731489000
+[2026-11-13T11:20:03] [photo_capture] [attempt] (0ms) -> device_id=ESP32-CAM-01
+[2026-11-13T11:20:04] [photo_capture] [success] (150ms) -> device_id=ESP32-CAM-01 | file=img_001.jpg
+[2026-11-13T11:20:04] [photo_capture] [attempt] (0ms) -> device_id=ESP32-CAM-02
+[2026-11-13T11:20:04] [photo_capture] [failed] (80ms) -> device_id=ESP32-CAM-02 | reason=timeout
+[2026-11-13T11:20:04] [photo_capture] [locked] (0ms) -> device_id=ESP32-CAM-01 | locked_until=1731489000
+[2026-12-17T14:12:38] [photo_capture] [attempt] (0ms) -> device_id=ESP32-CAM-01
+[2026-12-17T14:12:38] [photo_capture] [success] (154ms) -> device_id=ESP32-CAM-01 | file=img_001.jpg
+[2026-12-17T14:12:38] [photo_capture] [attempt] (0ms) -> device_id=ESP32-CAM-02
+[2026-12-17T14:12:38] [photo_capture] [failed] (81ms) -> device_id=ESP32-CAM-02 | reason=timeout
+[2026-12-17T14:12:38] [photo_capture] [locked] (0ms) -> device_id=ESP32-CAM-01 | locked_until=1731489000

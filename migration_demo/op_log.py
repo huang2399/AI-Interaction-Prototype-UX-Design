@@ -2,6 +2,9 @@
 import os, sys, time, threading
 
 LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'my_project.log')
+# 改进点（W17 迁移演示）：日志文件名可环境变量覆盖，便于把日志迁到别处而不改代码。
+# 用法： set OP_LOG_FILE=D:\tmp\other.log  （不设置时行为与原来完全一致）
+LOG_FILE = os.environ.get('OP_LOG_FILE') or LOG_FILE
 _lock = threading.Lock()
 
 def op_log(op: str, result: str, duration_ms: int = 0, detail: str = '') -> None:
