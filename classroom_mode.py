@@ -25,9 +25,12 @@ import argparse
 import base64
 import json
 import os
+import socket
 import subprocess
 import sys
+import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 import webbrowser
@@ -150,6 +153,66 @@ class ClassroomHandler(BaseHTTPRequestHandler):
         sys.stderr.write("[教室模式] " + (fmt % args) + "\n")
 
 
+def _probe_http(host, port, timeout=1.5):
+    """探测本机教室模式是否健康在跑（返回 True 才表示能正常出页面）。
+
+    不能只看"端口能连上"：Windows 上 SO_REUSEADDR 会让两个 pythonw 都绑定
+    同一端口，连接被抢后浏览器会得到空响应（ERR_EMPTY_RESPONSE）。
+    """
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as s:
+            s.settimeout(timeout)
+            s.sendall(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+            data = s.recv(64)
+            return data.startswith(b"HTTP/1.0 200") or data.startswith(b"HTTP/1.1 200")
+    except OSError:
+        return False
+
+
+def _acquire_instance_lock(port):
+    """单实例文件锁：拿到返回文件对象（须保持引用）；已被占用返回 None。"""
+    path = os.path.join(tempfile.gettempdir(), "imu_classroom_%d.lock" % port)
+    try:
+        f = open(path, "a+")
+    except OSError:
+        return None
+    try:
+        f.seek(0)
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return f
+    except OSError:
+        f.close()
+        return None
+
+
+def _kill_stale_instances(port):
+    """清掉占用本端口的旧教室模式进程（只杀命令行含 classroom_mode.py 的）。"""
+    if os.name != "nt":
+        return
+    ps = (
+        "$c=Get-NetTCPConnection -LocalPort %d -State Listen -ErrorAction SilentlyContinue;"
+        "if($c){$c | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object {"
+        "$p=Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_);"
+        "if($p -and $p.CommandLine -like '*classroom_mode.py*'){ Stop-Process -Id $_ -Force }"
+        "}}"
+    ) % port
+    try:
+        subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps],
+                       capture_output=True, timeout=20)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+class ClassroomServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
 def main():
     ap = argparse.ArgumentParser(description="教室模式 · 蓝牙语音控制（免 API Key）")
     ap.add_argument("--host", default="127.0.0.1",
@@ -164,7 +227,32 @@ def main():
 
     url = "http://%s:%d/" % ("127.0.0.1" if args.host == "0.0.0.0" else args.host,
                              args.port)
-    srv = ThreadingHTTPServer((args.host, args.port), ClassroomHandler)
+
+    # 防重复启动：两个实例同绑 8765 会让浏览器拿到空响应（ERR_EMPTY_RESPONSE）。
+    instance_lock = None
+    for _ in range(3):
+        instance_lock = _acquire_instance_lock(args.port)
+        if instance_lock is not None:
+            break
+        # 已有同脚本实例：等它健康起来就直接把浏览器指向它
+        for _ in range(8):
+            if _probe_http("127.0.0.1", args.port):
+                if not args.no_browser:
+                    webbrowser.open(url)
+                return
+            time.sleep(0.5)
+        # 端口被残留的旧实例占着但不出页面 → 清掉再抢锁
+        _kill_stale_instances(args.port)
+        time.sleep(0.6)
+    if instance_lock is None:
+        print("已有教室模式实例在运行，且端口 %d 暂不可用，请稍后重试。" % args.port)
+        sys.exit(1)
+
+    try:
+        srv = ClassroomServer((args.host, args.port), ClassroomHandler)
+    except OSError as e:
+        print("错误：端口 %d 无法绑定（可能被其他程序占用）: %s" % (args.port, e))
+        sys.exit(1)
     print("=" * 60)
     print("  教室模式已启动 · 蓝牙语音控制（免 API Key）")
     print("  打开浏览器： %s" % url)

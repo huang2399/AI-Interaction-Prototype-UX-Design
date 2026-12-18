@@ -31,8 +31,12 @@ If fso.FileExists(here & "\set_default_mic.ps1") Then
     sh.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & here & "\set_default_mic.ps1""", 0, False
 End If
 
-' 3) Give the server a moment, then open the voice page in the default browser.
-WScript.Sleep 1500
+' 3) Wait until the page actually answers (up to ~12s), then open it.
+Dim tries
+For tries = 1 To 24
+    If ServerUp() Then Exit For
+    WScript.Sleep 500
+Next
 sh.Run url, 1, False
 
 Function ServerUp()
