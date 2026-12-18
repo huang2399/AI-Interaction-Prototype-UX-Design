@@ -31,6 +31,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.request
 import webbrowser
@@ -48,6 +49,27 @@ AUTH_HEADER = "Basic " + base64.b64encode(
 HOP_BY_HOP = {"connection", "keep-alive", "proxy-authenticate",
               "proxy-authorization", "te", "trailer", "transfer-encoding",
               "upgrade", "content-length", "content-encoding"}
+
+# 日志写临时文件：pythonw.exe（双击快捷方式）下 sys.stderr / sys.stdout 可能是 None，
+# 直接 sys.stderr.write 会抛 AttributeError，导致每个请求都断连
+#（浏览器表现正是 ERR_EMPTY_RESPONSE / 未发送任何数据）。
+LOG_PATH = os.path.join(tempfile.gettempdir(), "imu_classroom_mode.log")
+
+
+def _append_log(line):
+    try:
+        with open(LOG_PATH, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + line + "\n")
+    except OSError:
+        pass
+
+
+def _safe_stderr(line):
+    try:
+        if sys.stderr is not None:
+            sys.stderr.write(line)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 class ClassroomHandler(BaseHTTPRequestHandler):
@@ -149,8 +171,15 @@ class ClassroomHandler(BaseHTTPRequestHandler):
         self._send(404, "Not Found", "text/plain; charset=utf-8")
 
     def log_message(self, fmt, *args):
-        # Keep the console useful but quiet: only log non-200-ish or first line.
-        sys.stderr.write("[教室模式] " + (fmt % args) + "\n")
+        # Never write to sys.stderr directly here: under pythonw (double-click
+        # launcher, no console) sys.stderr is None and write() raises, which
+        # aborts every response before it is sent -> ERR_EMPTY_RESPONSE.
+        try:
+            line = "[教室模式] " + (fmt % args)
+        except Exception:  # noqa: BLE001
+            line = "[教室模式] " + str(fmt)
+        _append_log(line)
+        _safe_stderr(line + "\n")
 
 
 def _probe_http(host, port, timeout=1.5):
@@ -211,6 +240,10 @@ def _kill_stale_instances(port):
 class ClassroomServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+
+    def handle_error(self, request, client_address):
+        # socketserver 默认把 traceback 打到 stderr；pythonw 下 stderr=None 会再抛错
+        _append_log("handler error from %s:\n%s" % (client_address, traceback.format_exc()))
 
 
 def main():
