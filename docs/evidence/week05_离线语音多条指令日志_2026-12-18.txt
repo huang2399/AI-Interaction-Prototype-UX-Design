@@ -1,0 +1,31 @@
+W5 离线语音多条指令实测日志摘录（2026-12-18 11:36，教室模式本机 8765）
+来源：%TEMP%\imu_classroom_mode.log（仅摘录非轮询行，请求均为本机 127.0.0.1:8765）
+---
+2026-12-18 11:36:15 [教室模式] "POST /api/local-asr/start HTTP/1.1" 200 -
+2026-12-18 11:36:15 local-asr 绑定麦克风输入: 耳机 (TWS)
+2026-12-18 11:36:19 local-asr 识别到: 拍张照
+2026-12-18 11:36:21 [教室模式] "POST /api/local-asr/stop HTTP/1.1" 200 -
+2026-12-18 11:36:23 [教室模式] "POST /api/chat HTTP/1.1" 200 -
+2026-12-18 11:36:25 [教室模式] "GET /api/photos HTTP/1.1" 200 -
+2026-12-18 11:36:25 [教室模式] "GET /photos/photo_1797564982614.jpg HTTP/1.1" 200 -
+2026-12-18 11:36:27 [教室模式] "POST /api/local-asr/start HTTP/1.1" 200 -
+2026-12-18 11:36:27 local-asr 绑定麦克风输入: 耳机 (TWS)
+2026-12-18 11:36:31 local-asr 识别到: 现在状态怎么样
+2026-12-18 11:36:31 [教室模式] "POST /api/chat HTTP/1.1" 200 -
+2026-12-18 11:36:33 [教室模式] "POST /api/local-asr/stop HTTP/1.1" 200 -
+2026-12-18 11:36:37 [教室模式] "POST /api/local-asr/start HTTP/1.1" 200 -
+2026-12-18 11:36:37 local-asr 绑定麦克风输入: 耳机 (TWS)
+2026-12-18 11:36:40 local-asr 识别到: 温度多少
+2026-12-18 11:36:41 [教室模式] "POST /api/chat HTTP/1.1" 200 -
+2026-12-18 11:36:50 [教室模式] "POST /api/local-asr/stop HTTP/1.1" 200 -
+2026-12-18 11:36:53 [教室模式] "POST /api/local-asr/start HTTP/1.1" 200 -
+2026-12-18 11:36:53 local-asr 绑定麦克风输入: 耳机 (TWS)
+2026-12-18 11:37:00 local-asr 识别到: 帮我拍张照
+2026-12-18 11:37:01 [教室模式] "POST /api/local-asr/stop HTTP/1.1" 200 -
+2026-12-18 11:37:03 [教室模式] "POST /api/chat HTTP/1.1" 200 -
+2026-12-18 11:37:03 [教室模式] "POST /api/local-asr/start HTTP/1.1" 200 -
+2026-12-18 11:37:03 local-asr 绑定麦克风输入: 耳机 (TWS)
+2026-12-18 11:37:03 [教室模式] "GET /api/photos HTTP/1.1" 200 -
+2026-12-18 11:37:03 [教室模式] "GET /photos/photo_1797565023151.jpg HTTP/1.1" 200 -
+---
+结论：四条语音指令均被 Windows 本机 SAPI 离线识别并 POST /api/chat 200；拍照后照片 photo_1797564982614.jpg、photo_1797565023151.jpg 入库（GET /api/photos + GET /photos/... 200）。
