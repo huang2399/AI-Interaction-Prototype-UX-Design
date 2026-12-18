@@ -111,7 +111,7 @@
       </div>
       <div class="hint" id="micHint">蓝牙耳机随时都能连：先打开本页也行，连好耳机后点「🎧 设为默认输入」即可（不必重开本页）。若自动设置失败，点「⚙️ 打开声音设置」手动选一次。</div>
 
-      <button class="ptt" id="ptt" onclick="toggleListen()">🎤 点一下开始说话 · 再点一下结束</button>
+      <button class="ptt" id="ptt" onclick="toggleListen()">🎤 点一下开始说话（可连续说多句）</button>
       <div class="hint" id="asrHint">点一下开始，对着蓝牙耳机说"帮我拍张照"，说完再点一下（或停顿后自动结束）。</div>
 
       <div class="pills">
@@ -178,6 +178,7 @@
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   var rec = null, listening = false, ttsOn = true, reqSeq = 0;
   var localAsrOk = false, localAsrOn = false, localSeq = 0, localTimer = null, localAtDevice = '';
+  var localRid = 0, localStopping = false, localResetTimer = null;
 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -285,20 +286,31 @@
   // ---- 离线语音识别（Windows SAPI，经本地 8765 服务，不走厂商云）----
   function resetPtt(){
     localAsrOn=false;
+    localStopping=false;
+    localRid=0;
     localAtDevice='';
     if(localTimer){ clearInterval(localTimer); localTimer=null; }
-    var p=$('ptt'); if(p){ p.classList.remove('rec'); p.textContent='🎤 点一下开始说话 · 再点一下结束'; }
+    if(localResetTimer){ clearTimeout(localResetTimer); localResetTimer=null; }
+    var p=$('ptt'); if(p){ p.classList.remove('rec'); p.textContent='🎤 点一下开始说话（可连续说多句）'; }
   }
   function toggleListenLocal(){
     if(localAsrOn){
+      if(localStopping) return;
+      // 软结束：后端还会再等 1.5 秒收尾，刚说完的最后一句话不会丢
+      localStopping=true;
       fetch('./api/local-asr/stop',{method:'POST'}).catch(function(){});
-      resetPtt();
-      hint('asrHint','已停止。再点一下可继续说。','');
+      hint('asrHint','正在结束…（如果刚说完，会再识别最后一句）','');
+      if(localResetTimer) clearTimeout(localResetTimer);
+      localResetTimer=setTimeout(function(){
+        if(localAsrOn){ resetPtt(); hint('asrHint','已停止。再点一下可继续说。',''); }
+      },1800);
       return;
     }
     localAsrOn=true;
+    localStopping=false;
+    localRid=0;
     $('ptt').classList.add('rec');
-    $('ptt').textContent='🔴 正在听（离线识别）… 再点一下结束';
+    $('ptt').textContent='🔴 正在听（可以连续说多句）… 点一下结束';
     hint('asrHint','正在绑定麦克风输入…（请稍等 1 秒再说话）');
     fetch('./api/local-asr/start',{method:'POST',cache:'no-store'})
       .then(function(r){ return r.json(); })
@@ -312,19 +324,22 @@
               if(!localAsrOn || s.seq!==localSeq) return;
               if(s.state==='listening' && s.device && localAtDevice!==s.device){
                 localAtDevice=s.device;
-                hint('asrHint','🎧 正在通过【'+s.device+'】听… 现在说指令，例如"帮我拍张照"（说完自动识别，最多 12 秒）','');
+                hint('asrHint','🎧 正在通过【'+s.device+'】听… 说一条指令后可继续说下一条（如"帮我拍张照"→"现在状态怎么样"）；说完不用点，15 秒不说话或点按钮结束。','');
               }
-              if(s.state==='got' && s.text){
-                resetPtt();
-                hint('asrHint','识别到：「'+s.text+'」','ok');
-                bubble('🎤 '+s.text,'me');
+              if(s.rid && s.rid>localRid && s.text){
+                localRid=s.rid;
+                hint('asrHint','✅ 识别到：「'+s.text+'」——仍在继续听，直接说下一句即可；点按钮结束。','ok');
                 sendCommand(s.text);
-              } else if(s.state==='timeout' || s.state==='error'){
+                return;
+              }
+              if(s.state==='timeout' || s.state==='error'){
                 resetPtt();
                 if(s.error) bubble('⚠️ '+s.error,'sys');
                 hint('asrHint','没识别到，再点一下重试，或改用文字输入。','err');
               } else if(s.state==='idle'){
+                var wasStopping=localStopping;
                 resetPtt();
+                if(wasStopping) hint('asrHint','已停止。再点一下可继续说。','');
               }
             }).catch(function(){});
         },300);

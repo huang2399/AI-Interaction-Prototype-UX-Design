@@ -286,6 +286,8 @@ class LocalAsr:
         self._text = None
         self._error = None
         self._device = None       # 当前绑定的麦克风输入设备名（便于前端显示）
+        self._rid = 0             # 一次会话内可连续识别多条：结果序号递增
+        self._stop_deadline = 0.0  # 手动结束时多等 1.5 秒收尾，避免"刚说完就点结束"丢句
 
     def supported(self):
         if os.name != "nt":
@@ -307,7 +309,7 @@ class LocalAsr:
         with self._lock:
             return {"state": self._state, "text": self._text,
                     "error": self._error, "seq": self._seq,
-                    "device": self._device}
+                    "device": self._device, "rid": self._rid}
 
     def start(self):
         ok, reason = self.supported()
@@ -325,15 +327,18 @@ class LocalAsr:
             self._text = None
             self._error = None
             self._device = None
+            self._rid = 0
+            self._stop_deadline = 0.0
         threading.Thread(target=self._run, args=(seq,), daemon=True).start()
         return {"ok": True, "seq": seq, "state": "listening"}
 
     def stop(self):
+        # 软停止：说完话立刻点「结束」时，再给识别器 1.5 秒收尾，最后一句不丢。
         with self._lock:
             if self._state == "listening":
-                self._state = "idle"
-            self._seq += 1      # 作废本次会话，让后台线程自然退出
-        return {"ok": True, "state": "idle"}
+                self._state = "stopping"
+                self._stop_deadline = time.time() + 1.5
+        return {"ok": True, "state": "stopping"}
 
     def _set(self, seq, state, text=None, error=None):
         with self._lock:
@@ -376,26 +381,28 @@ class LocalAsr:
             grammar.CmdLoadFromFile(GRAMMAR_PATH, 0)
             grammar.CmdSetRuleState("commands", 1)
 
-            got = {"text": None}
+            got = {"queue": []}
 
             class _Handler:
                 def OnRecognition(self, *a):  # noqa: N802
                     try:
                         d = win32com.client.Dispatch(a[-1])
                         txt = (d.PhraseInfo.GetText() or "").strip()
-                        if txt and not got["text"]:
-                            got["text"] = txt
+                        if txt:
+                            got["queue"].append(txt)
                     except Exception:  # noqa: BLE001
                         pass
 
             win32com.client.WithEvents(ctx, _Handler)
 
+            test_mode = False
             # 仅测试用：设置该环境变量时识别 WAV 文件而不是麦克风
             test_wav = os.environ.get("IMU_ASR_TEST_WAV")
             if test_wav and os.path.exists(test_wav):
                 fstream = win32com.client.Dispatch("SAPI.SpFileStream")
                 fstream.Open(test_wav, 0, False)
                 rec.AudioInputStream = fstream
+                test_mode = True
             else:
                 # 关键修复：SpInprocRecognizer 默认 AudioInput 是空的（识别器根本没在听），
                 # 必须显式绑定系统输入设备令牌（ISpeechObjectToken），否则永远识别不到。
@@ -426,19 +433,39 @@ class LocalAsr:
                         self._device = desc
                 _append_log("local-asr 绑定麦克风输入: %s" % desc)
 
-            deadline = time.time() + 12
-            while time.time() < deadline:
+            max_idle = 15.0
+            deadline = time.time() + max_idle
+            while True:
+                now = time.time()
                 pythoncom.PumpWaitingMessages()
                 with self._lock:
-                    if seq != self._seq or self._state != "listening":
+                    if seq != self._seq:
                         break
-                if got["text"]:
-                    self._set(seq, "got", text=got["text"])
+                    st = self._state
+                    stop_due = (st == "stopping" and now >= self._stop_deadline)
+                if st not in ("listening", "stopping"):
+                    break
+                if got["queue"]:
+                    txt = got["queue"].pop(0)
+                    with self._lock:
+                        if seq == self._seq and self._state in ("listening", "stopping"):
+                            self._rid += 1
+                            self._text = txt
+                            self._error = None
+                    _append_log("local-asr 识别到: %s" % txt)
+                    if test_mode:
+                        # WAV 文件模式只有一句话：识别到即结束（兼容旧测试）
+                        self._set(seq, "got", text=txt)
+                        break
+                    deadline = now + max_idle   # 连续识别：识别到后重新计空闲时间
+                if stop_due:
+                    self._set(seq, "idle")
+                    break
+                if now >= deadline:
+                    self._set(seq, "timeout",
+                              error="没听到可识别的话（靠近麦克风再说一次，或改用文字输入）")
                     break
                 time.sleep(0.05)
-            else:
-                self._set(seq, "timeout",
-                          error="没听到可识别的话（靠近麦克风再说一次，或改用文字输入）")
             try:
                 grammar.CmdSetRuleState("commands", 0)
             except Exception:  # noqa: BLE001
