@@ -155,6 +155,9 @@ class ClassroomHandler(BaseHTTPRequestHandler):
         if path == "/api/set-default-mic":
             self._set_default_mic()
             return
+        if path.startswith("/api/local-asr/"):
+            self._local_asr(path)
+            return
         if path.startswith("/api/") or path.startswith("/photos/"):
             self._proxy("GET")
             return
@@ -165,10 +168,27 @@ class ClassroomHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
+        if path.startswith("/api/local-asr/"):
+            self._local_asr(path)
+            return
         if path.startswith("/api/"):
             self._proxy("POST")
             return
         self._send(404, "Not Found", "text/plain; charset=utf-8")
+
+    def _local_asr(self, path):
+        """离线语音识别（Windows SAPI，本机完成，不走浏览器在线语音服务）。"""
+        name = path.rsplit("/", 1)[-1]
+        if name == "status":
+            self._json(200, LOCAL_ASR.status())
+        elif name == "start":
+            self._json(200, LOCAL_ASR.start())
+        elif name == "stop":
+            self._json(200, LOCAL_ASR.stop())
+        elif name == "poll":
+            self._json(200, LOCAL_ASR.state())
+        else:
+            self._json(404, {"ok": False, "error": "未知的离线语音接口"})
 
     def log_message(self, fmt, *args):
         # Never write to sys.stderr directly here: under pythonw (double-click
@@ -244,6 +264,164 @@ class ClassroomServer(ThreadingHTTPServer):
     def handle_error(self, request, client_address):
         # socketserver 默认把 traceback 打到 stderr；pythonw 下 stderr=None 会再抛错
         _append_log("handler error from %s:\n%s" % (client_address, traceback.format_exc()))
+
+
+GRAMMAR_PATH = os.path.join(HERE, "classroom_commands.grxml")
+
+
+class LocalAsr:
+    """离线语音识别：Windows 自带 SAPI 中文识别器 + 固定命令语法。
+
+    背景：浏览器的 Web Speech API 要把语音发到厂商云（Chrome→Google / Edge→微软），
+    国内常连不上，只报 `network` 错误。这里改用系统离线引擎（本机
+    Microsoft Speech Recognizer 8.0 简体中文）+ 命令语法 grammar，识别
+    "帮我拍张照 / 现在状态怎么样 / 查看上次数据 / 温度多少 / 停止任务" 等预设指令，
+    完全离线，不需要外网和 API Key。识别出的文字仍交给后端本地关键词引擎。
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._seq = 0
+        self._state = "idle"      # idle / listening / got / timeout / error
+        self._text = None
+        self._error = None
+
+    def supported(self):
+        if os.name != "nt":
+            return False, "离线识别仅支持 Windows（本机系统语音引擎）"
+        try:
+            import pythoncom  # noqa: F401
+            import win32com.client  # noqa: F401
+        except Exception as e:  # noqa: BLE001
+            return False, "本机缺 pywin32（可 pip install pywin32）: %s" % e
+        if not os.path.exists(GRAMMAR_PATH):
+            return False, "找不到命令语法文件 classroom_commands.grxml"
+        return True, ""
+
+    def status(self):
+        ok, reason = self.supported()
+        return {"ok": True, "supported": ok, "reason": reason}
+
+    def state(self):
+        with self._lock:
+            return {"state": self._state, "text": self._text,
+                    "error": self._error, "seq": self._seq}
+
+    def start(self):
+        ok, reason = self.supported()
+        if not ok:
+            with self._lock:
+                self._state = "error"
+                self._error = reason
+            return {"ok": False, "error": reason}
+        with self._lock:
+            if self._state == "listening":
+                return {"ok": True, "seq": self._seq, "state": "listening"}
+            self._seq += 1
+            seq = self._seq
+            self._state = "listening"
+            self._text = None
+            self._error = None
+        threading.Thread(target=self._run, args=(seq,), daemon=True).start()
+        return {"ok": True, "seq": seq, "state": "listening"}
+
+    def stop(self):
+        with self._lock:
+            if self._state == "listening":
+                self._state = "idle"
+            self._seq += 1      # 作废本次会话，让后台线程自然退出
+        return {"ok": True, "state": "idle"}
+
+    def _set(self, seq, state, text=None, error=None):
+        with self._lock:
+            if seq != self._seq:
+                return
+            self._state = state
+            if text is not None:
+                self._text = text
+            if error is not None:
+                self._error = error
+
+    def _run(self, seq):
+        try:
+            import pythoncom
+            import win32com.client
+        except Exception as e:  # noqa: BLE001
+            self._set(seq, "error", error="离线识别依赖缺失: %s" % e)
+            return
+        try:
+            pythoncom.CoInitialize()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            rec = win32com.client.gencache.EnsureDispatch("SAPI.SpInprocRecognizer")
+            # 选中文识别器（本机：Microsoft Speech Recognizer 8.0 for Windows 简体中文）
+            toks = rec.GetRecognizers()
+            zh = None
+            for i in range(toks.Count):
+                t = toks.Item(i)
+                if "2052" in str(t.Id) or "中文" in (t.GetDescription() or ""):
+                    zh = t
+                    break
+            if zh is None:
+                self._set(seq, "error", error="本机没有中文语音识别器（需安装中文语音识别语言包）")
+                return
+            rec.Recognizer = zh
+
+            ctx = rec.CreateRecoContext()
+            grammar = ctx.CreateGrammar()
+            grammar.CmdLoadFromFile(GRAMMAR_PATH, 0)
+            grammar.CmdSetRuleState("commands", 1)
+
+            got = {"text": None}
+
+            class _Handler:
+                def OnRecognition(self, *a):  # noqa: N802
+                    try:
+                        d = win32com.client.Dispatch(a[-1])
+                        txt = (d.PhraseInfo.GetText() or "").strip()
+                        if txt and not got["text"]:
+                            got["text"] = txt
+                    except Exception:  # noqa: BLE001
+                        pass
+
+            win32com.client.WithEvents(ctx, _Handler)
+
+            # 仅测试用：设置该环境变量时识别 WAV 文件而不是麦克风
+            test_wav = os.environ.get("IMU_ASR_TEST_WAV")
+            if test_wav and os.path.exists(test_wav):
+                fstream = win32com.client.Dispatch("SAPI.SpFileStream")
+                fstream.Open(test_wav, 0, False)
+                rec.AudioInputStream = fstream
+
+            deadline = time.time() + 12
+            while time.time() < deadline:
+                pythoncom.PumpWaitingMessages()
+                with self._lock:
+                    if seq != self._seq or self._state != "listening":
+                        break
+                if got["text"]:
+                    self._set(seq, "got", text=got["text"])
+                    break
+                time.sleep(0.05)
+            else:
+                self._set(seq, "timeout",
+                          error="没听到可识别的话（靠近麦克风再说一次，或改用文字输入）")
+            try:
+                grammar.CmdSetRuleState("commands", 0)
+            except Exception:  # noqa: BLE001
+                pass
+        except Exception as e:  # noqa: BLE001
+            _append_log("local-asr error: " + traceback.format_exc())
+            self._set(seq, "error", error="离线识别启动失败：%s" % e)
+        finally:
+            try:
+                pythoncom.CoUninitialize()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+LOCAL_ASR = LocalAsr()
 
 
 def main():

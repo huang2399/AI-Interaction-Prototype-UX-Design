@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<grammar xml:lang="zh-CN" version="1.0" xmlns="http://www.w3.org/2001/06/grammar" root="commands">
+  <rule id="commands" scope="public">
+    <one-of>
+      <item>帮我拍张照</item>
+      <item>拍张照</item>
+      <item>拍照</item>
+      <item>拍一张</item>
+      <item>现在状态怎么样</item>
+      <item>现在情况怎么样</item>
+      <item>状态怎么样</item>
+      <item>设备状态</item>
+      <item>查看上次数据</item>
+      <item>上次数据</item>
+      <item>查看上次</item>
+      <item>上次照片</item>
+      <item>温度多少</item>
+      <item>温度是多少</item>
+      <item>没听清</item>
+      <item>帮我弄一下</item>
+      <item>停止任务</item>
+      <item>停止</item>
+    </one-of>
+  </rule>
+</grammar>

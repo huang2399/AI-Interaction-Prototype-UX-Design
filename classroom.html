@@ -99,7 +99,7 @@
   <div class="grid">
     <!-- 左：语音控制 -->
     <section class="card">
-      <h2>🎙️ 语音控制台 <span class="tag">识别与播报都在浏览器本机完成</span></h2>
+      <h2>🎙️ 语音控制台 <span class="tag">识别：Windows 本机离线引擎 · 播报：浏览器</span></h2>
 
       <div class="mic-line">
         <select id="micSel" title="当前系统默认输入设备会被语音识别使用">
@@ -177,6 +177,7 @@
   var $ = function(id){ return document.getElementById(id); };
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   var rec = null, listening = false, ttsOn = true, reqSeq = 0;
+  var localAsrOk = false, localAsrOn = false, localSeq = 0, localTimer = null;
 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -262,13 +263,71 @@
       .catch(function(e){ hint('micHint','自动设置失败：'+e.message+' 请点「⚙️」手动设置。','err'); });
   }
 
-  // ---- Web Speech API (browser-native, no key) ----
+  // ---- ASR: 优先用本地离线引擎（Windows SAPI，经教室模式 8765）；不可用时退回浏览器 Web Speech ----
   function checkAsr(){
-    if(!SR){ setBadge('b_asr','❌ 浏览器不支持语音识别','bad');
-      hint('asrHint','当前浏览器不支持语音识别，请用 Edge/Chrome，或直接用文字输入/快捷按钮。','err'); }
-    else { setBadge('b_asr','✅ 浏览器语音引擎可用','ok'); }
+    fetch('./api/local-asr/status',{cache:'no-store'})
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        localAsrOk = !!(d && d.supported);
+        if(localAsrOk){
+          setBadge('b_asr','✅ 离线语音引擎可用（Windows 本机识别）','ok');
+          hint('asrHint','🎧 点一下开始说话（离线识别，不依赖外网）；说完自动识别。','');
+        } else if(SR){ setBadge('b_asr','✅ 浏览器语音引擎可用','ok'); }
+        else { setBadge('b_asr','❌ 浏览器不支持语音识别','bad'); }
+      })
+      .catch(function(){
+        localAsrOk = false;
+        if(SR){ setBadge('b_asr','✅ 浏览器语音引擎可用','ok'); }
+        else { setBadge('b_asr','❌ 浏览器不支持语音识别','bad'); }
+      });
+  }
+
+  // ---- 离线语音识别（Windows SAPI，经本地 8765 服务，不走厂商云）----
+  function resetPtt(){
+    localAsrOn=false;
+    if(localTimer){ clearInterval(localTimer); localTimer=null; }
+    var p=$('ptt'); if(p){ p.classList.remove('rec'); p.textContent='🎤 点一下开始说话 · 再点一下结束'; }
+  }
+  function toggleListenLocal(){
+    if(localAsrOn){
+      fetch('./api/local-asr/stop',{method:'POST'}).catch(function(){});
+      resetPtt();
+      hint('asrHint','已停止。再点一下可继续说。','');
+      return;
+    }
+    localAsrOn=true;
+    $('ptt').classList.add('rec');
+    $('ptt').textContent='🔴 正在听（离线识别）… 再点一下结束';
+    hint('asrHint','🎧 对着蓝牙耳机说指令，例如"帮我拍张照"；说完会自动识别。');
+    fetch('./api/local-asr/start',{method:'POST',cache:'no-store'})
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if(!d || !d.ok){ resetPtt(); bubble('离线识别启动失败：'+((d&&d.error)||'未知原因'),'sys'); return; }
+        localSeq=d.seq;
+        localTimer=setInterval(function(){
+          fetch('./api/local-asr/poll?seq='+localSeq,{cache:'no-store'})
+            .then(function(r){ return r.json(); })
+            .then(function(s){
+              if(!localAsrOn || s.seq!==localSeq) return;
+              if(s.state==='got' && s.text){
+                resetPtt();
+                hint('asrHint','识别到：「'+s.text+'」','ok');
+                bubble('🎤 '+s.text,'me');
+                sendCommand(s.text);
+              } else if(s.state==='timeout' || s.state==='error'){
+                resetPtt();
+                if(s.error) bubble('⚠️ '+s.error,'sys');
+                hint('asrHint','没识别到，再点一下重试，或改用文字输入。','err');
+              } else if(s.state==='idle'){
+                resetPtt();
+              }
+            }).catch(function(){});
+        },300);
+      })
+      .catch(function(e){ resetPtt(); bubble('离线识别请求失败：'+e.message,'sys'); });
   }
   function toggleListen(){
+    if(localAsrOk){ toggleListenLocal(); return; }
     if(!SR){ bubble('语音识别不可用，请用文字输入或快捷按钮。','sys'); return; }
     if(listening){ if(rec){ try{rec.stop();}catch(e){} } return; }
     try{
@@ -334,6 +393,7 @@
     ++reqSeq;
     if('speechSynthesis' in window) window.speechSynthesis.cancel();
     if(listening && rec){ try{rec.stop();}catch(e){} }
+    if(localAsrOn){ fetch('./api/local-asr/stop',{method:'POST'}).catch(function(){}); resetPtt(); }
     fetch('./api/cancel',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({request_id:null}), keepalive:true})
       .then(function(r){return r.json();}).then(function(){ bubble('🛑 已停止当前任务。','sys'); })
