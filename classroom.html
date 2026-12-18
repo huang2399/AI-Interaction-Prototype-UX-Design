@@ -177,7 +177,7 @@
   var $ = function(id){ return document.getElementById(id); };
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   var rec = null, listening = false, ttsOn = true, reqSeq = 0;
-  var localAsrOk = false, localAsrOn = false, localSeq = 0, localTimer = null;
+  var localAsrOk = false, localAsrOn = false, localSeq = 0, localTimer = null, localAtDevice = '';
 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -285,6 +285,7 @@
   // ---- 离线语音识别（Windows SAPI，经本地 8765 服务，不走厂商云）----
   function resetPtt(){
     localAsrOn=false;
+    localAtDevice='';
     if(localTimer){ clearInterval(localTimer); localTimer=null; }
     var p=$('ptt'); if(p){ p.classList.remove('rec'); p.textContent='🎤 点一下开始说话 · 再点一下结束'; }
   }
@@ -298,7 +299,7 @@
     localAsrOn=true;
     $('ptt').classList.add('rec');
     $('ptt').textContent='🔴 正在听（离线识别）… 再点一下结束';
-    hint('asrHint','🎧 对着蓝牙耳机说指令，例如"帮我拍张照"；说完会自动识别。');
+    hint('asrHint','正在绑定麦克风输入…（请稍等 1 秒再说话）');
     fetch('./api/local-asr/start',{method:'POST',cache:'no-store'})
       .then(function(r){ return r.json(); })
       .then(function(d){
@@ -309,6 +310,10 @@
             .then(function(r){ return r.json(); })
             .then(function(s){
               if(!localAsrOn || s.seq!==localSeq) return;
+              if(s.state==='listening' && s.device && localAtDevice!==s.device){
+                localAtDevice=s.device;
+                hint('asrHint','🎧 正在通过【'+s.device+'】听… 现在说指令，例如"帮我拍张照"（说完自动识别，最多 12 秒）','');
+              }
               if(s.state==='got' && s.text){
                 resetPtt();
                 hint('asrHint','识别到：「'+s.text+'」','ok');

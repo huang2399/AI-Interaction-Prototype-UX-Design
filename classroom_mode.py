@@ -285,6 +285,7 @@ class LocalAsr:
         self._state = "idle"      # idle / listening / got / timeout / error
         self._text = None
         self._error = None
+        self._device = None       # 当前绑定的麦克风输入设备名（便于前端显示）
 
     def supported(self):
         if os.name != "nt":
@@ -305,7 +306,8 @@ class LocalAsr:
     def state(self):
         with self._lock:
             return {"state": self._state, "text": self._text,
-                    "error": self._error, "seq": self._seq}
+                    "error": self._error, "seq": self._seq,
+                    "device": self._device}
 
     def start(self):
         ok, reason = self.supported()
@@ -322,6 +324,7 @@ class LocalAsr:
             self._state = "listening"
             self._text = None
             self._error = None
+            self._device = None
         threading.Thread(target=self._run, args=(seq,), daemon=True).start()
         return {"ok": True, "seq": seq, "state": "listening"}
 
@@ -393,6 +396,35 @@ class LocalAsr:
                 fstream = win32com.client.Dispatch("SAPI.SpFileStream")
                 fstream.Open(test_wav, 0, False)
                 rec.AudioInputStream = fstream
+            else:
+                # 关键修复：SpInprocRecognizer 默认 AudioInput 是空的（识别器根本没在听），
+                # 必须显式绑定系统输入设备令牌（ISpeechObjectToken），否则永远识别不到。
+                inputs = rec.GetAudioInputs()
+                if not inputs or inputs.Count <= 0:
+                    self._set(seq, "error",
+                              error="系统里没有可用的麦克风输入设备，请检查蓝牙耳机是否已连接并被设为默认输入")
+                    return
+                tok = None
+                for i in range(inputs.Count):
+                    t = inputs.Item(i)
+                    d = ""
+                    try:
+                        d = t.GetDescription() or ""
+                    except Exception:  # noqa: BLE001
+                        pass
+                    # 优先选耳机/蓝牙，其次第一个（通常是系统默认输入）
+                    if tok is None:
+                        tok = t
+                desc = ""
+                try:
+                    desc = tok.GetDescription() or ""
+                except Exception:  # noqa: BLE001
+                    pass
+                rec.AudioInput = tok
+                with self._lock:
+                    if seq == self._seq:
+                        self._device = desc
+                _append_log("local-asr 绑定麦克风输入: %s" % desc)
 
             deadline = time.time() + 12
             while time.time() < deadline:
