@@ -52,6 +52,7 @@
        background:linear-gradient(135deg,rgba(251,146,60,.22),rgba(239,68,68,.18));
        border:2px solid rgba(251,146,60,.5);transition:.15s;user-select:none;touch-action:manipulation;}
   .ptt:hover{box-shadow:0 0 24px rgba(251,146,60,.35);}
+  .ptt:disabled{opacity:1;cursor:default;box-shadow:none;}
   .ptt.rec{color:#fff;background:linear-gradient(135deg,rgba(239,68,68,.65),rgba(220,38,38,.55));
        border-color:rgba(248,113,113,.9);animation:pulse 1.1s ease-in-out infinite;}
   @keyframes pulse{50%{opacity:.78;}}
@@ -112,7 +113,11 @@
       <div class="hint" id="micHint">蓝牙耳机随时都能连：先打开本页也行，连好耳机后点「🎧 设为默认输入」即可（不必重开本页）。若自动设置失败，点「⚙️ 打开声音设置」手动选一次。</div>
 
       <button class="ptt" id="ptt" onclick="toggleListen()">🎤 点一下开始说话（可连续说多句）</button>
-      <div class="hint" id="asrHint">点一下开始，对着蓝牙耳机说"帮我拍张照"，说完再点一下（或停顿后自动结束）。</div>
+      <div class="hint" id="asrHint">点一下开始，对着蓝牙耳机说"帮我拍张照"；说完不用再点，可直接说下一句。</div>
+      <div id="pttStopRow" style="display:none;margin:-2px 0 10px">
+        <button class="btn" onclick="stopListen()">⏹ 结束语音监听</button>
+        <span class="hint" style="margin-left:8px">正在连续听；15 秒不说话也会自动结束</span>
+      </div>
 
       <div class="pills">
         <button class="chip" onclick="quick('帮我拍张照')">📷 帮我拍张照</button>
@@ -291,26 +296,33 @@
     localAtDevice='';
     if(localTimer){ clearInterval(localTimer); localTimer=null; }
     if(localResetTimer){ clearTimeout(localResetTimer); localResetTimer=null; }
-    var p=$('ptt'); if(p){ p.classList.remove('rec'); p.textContent='🎤 点一下开始说话（可连续说多句）'; }
+    var p=$('ptt'); if(p){ p.disabled=false; p.classList.remove('rec'); p.textContent='🎤 点一下开始说话（可连续说多句）'; }
+    var row=$('pttStopRow'); if(row) row.style.display='none';
+  }
+  function stopListen(){
+    if(!localAsrOn || localStopping) return;
+    // 软结束：后端还会再等 1.5 秒收尾，刚说完的最后一句话不会丢
+    localStopping=true;
+    fetch('./api/local-asr/stop',{method:'POST'}).catch(function(){});
+    hint('asrHint','正在结束…（如果刚说完，会再识别最后一句）','');
+    if(localResetTimer) clearTimeout(localResetTimer);
+    localResetTimer=setTimeout(function(){
+      if(localAsrOn){ resetPtt(); hint('asrHint','已停止。再点一下可继续说。',''); }
+    },1800);
   }
   function toggleListenLocal(){
     if(localAsrOn){
-      if(localStopping) return;
-      // 软结束：后端还会再等 1.5 秒收尾，刚说完的最后一句话不会丢
-      localStopping=true;
-      fetch('./api/local-asr/stop',{method:'POST'}).catch(function(){});
-      hint('asrHint','正在结束…（如果刚说完，会再识别最后一句）','');
-      if(localResetTimer) clearTimeout(localResetTimer);
-      localResetTimer=setTimeout(function(){
-        if(localAsrOn){ resetPtt(); hint('asrHint','已停止。再点一下可继续说。',''); }
-      },1800);
+      // 监听中主按钮已禁用；误触也只提示，不会结束正在听的会话
+      hint('asrHint','正在连续听，直接说下一句就行；要结束请点下方「⏹ 结束语音监听」。','');
       return;
     }
     localAsrOn=true;
     localStopping=false;
     localRid=0;
+    $('ptt').disabled=true;
     $('ptt').classList.add('rec');
-    $('ptt').textContent='🔴 正在听（可以连续说多句）… 点一下结束';
+    $('ptt').textContent='🎧 正在连续听… 直接说下一句（不用点这里）';
+    $('pttStopRow').style.display='block';
     hint('asrHint','正在绑定麦克风输入…（请稍等 1 秒再说话）');
     fetch('./api/local-asr/start',{method:'POST',cache:'no-store'})
       .then(function(r){ return r.json(); })
@@ -324,11 +336,11 @@
               if(!localAsrOn || s.seq!==localSeq) return;
               if(s.state==='listening' && s.device && localAtDevice!==s.device){
                 localAtDevice=s.device;
-                hint('asrHint','🎧 正在通过【'+s.device+'】听… 说一条指令后可继续说下一条（如"帮我拍张照"→"现在状态怎么样"）；说完不用点，15 秒不说话或点按钮结束。','');
+                hint('asrHint','🎧 正在通过【'+s.device+'】听… 说一条指令后可继续说下一条（如"帮我拍张照"→"现在状态怎么样"）；说完不用点，15 秒不说话自动结束。','');
               }
               if(s.rid && s.rid>localRid && s.text){
                 localRid=s.rid;
-                hint('asrHint','✅ 识别到：「'+s.text+'」——仍在继续听，直接说下一句即可；点按钮结束。','ok');
+                hint('asrHint','✅ 识别到：「'+s.text+'」——仍在继续听，直接说下一句即可（不用点按钮）；结束请点「⏹ 结束语音监听」。','ok');
                 sendCommand(s.text);
                 return;
               }
@@ -425,7 +437,7 @@
   window.quick=quick; window.stopTask=stopTask; window.sendCommand=sendCommand;
   window.refreshMics=refreshMics; window.openSoundSettings=openSoundSettings;
   window.setDefaultMic=setDefaultMic;
-  window.toggleListen=toggleListen; window.toggleTts=toggleTts;
+  window.toggleListen=toggleListen; window.toggleTts=toggleTts; window.stopListen=stopListen;
   window.loadPhotos=loadPhotos; window.loadStatus=loadStatus;
   setInterval(checkProxy, 15000);
 })();
