@@ -4256,6 +4256,7 @@ const VF_SHOTS = {
 // 只列真实归档的截图文件名；没有归档截图的周保持空白虚框（如实，不冒充）。
 const VF_ARCHIVED_SHOTS = {
   4:['week04_chat_last_data.png','week04_chat_readback_note.png','week04_chat_vague_phrase.png','week04_chat_device_status.png'],
+  5:['week05_离线语音现场截图_2026-12-18.jpg'],
   8:['week08_capture_manual_labeled.jpg','week08_capture_02.jpg','week08_capture_03.jpg'],
   9:['week09_reminder_preference.jpg','week09_retake_prompt.jpg','week09_step4_selfcheck.png'],
   10:['week10_observation_vs_state.png','week10_imu_still_142334.png','week10_imu_still_142353.png','week10_obs_panel_capid_question.jpg'],
@@ -4265,7 +4266,8 @@ const VF_ARCHIVED_SHOTS = {
   14:['week14_offline_pending3_gallery.jpg','week14_restore_gallery.jpg'],
   15:['week15_stop_task_toast.png','week15_steps_selfcheck.png'],
   16:['week16_17_18_steps.png'],
-  17:['week16_17_18_steps.png']
+  17:['week17_改代码对照_带截图.png'],
+  18:['week18_现场正常任务整页截图.jpg']
 };
 // 每周"三处对照"的 API 原始记录来源：从快照真实字段里取关键值画进证据图（不编造）
 // 格式：函数名(snapshot) → 若干 [标签, 值] 行
@@ -4627,7 +4629,7 @@ async function vfRenderEvidence(week){
     g.fillText('📌 本周是操作/状态验证周，没有板端抓拍照片（这是正常的，不是缺证据）', bx+14, y+24);
     g.fillStyle='#94a3b8'; g.font='11.5px "Microsoft YaHei",sans-serif';
     g.fillText('证据以「API 原始记录 + 网页面板勾选」为准；需要现场佐证的动作（按键/断网/按键反馈）', bx+14, y+44);
-    g.fillText('请自己拍现场照片贴进下方虚线框（week'+String(week).padStart(2,'0')+'_*.png）。', bx+14, y+60);
+    g.fillText('请自己拍现场照片贴进下方虚线框（week'+String(week).padStart(2,'0')+'_*.png / *.jpg）。', bx+14, y+60);
     y += 92;
   }
 
@@ -4677,7 +4679,7 @@ async function vfRenderEvidence(week){
       const bx=pad+16, bw=inner-32, bh=34;
       g.strokeStyle='rgba(251,191,36,.5)'; g.setLineDash([5,4]); g.strokeRect(bx,sy,bw,bh); g.setLineDash([]);
       g.fillStyle='#fbbf24'; g.font='11px "Microsoft YaHei",sans-serif';
-      g.fillText('📌 待你贴现场照片（拍完放进 docs/evidence/week'+String(w.w).padStart(2,'0')+'_*.png）：'
+      g.fillText('📌 待你贴现场照片（拍完放进 docs/evidence/week'+String(w.w).padStart(2,'0')+'_*.png / *.jpg）：'
         +(VF_SHOTS[w.w]||'').slice(0,72), bx+10, sy+21);
       sy+=bh+6;
     }
