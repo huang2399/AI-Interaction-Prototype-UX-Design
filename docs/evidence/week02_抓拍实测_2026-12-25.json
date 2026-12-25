@@ -1,0 +1,102 @@
+{
+  "fetched_at": "2026-12-25 09:23:03",
+  "before": {
+    "status": "IDLE",
+    "task_id": null,
+    "request_id": null,
+    "device_online": true,
+    "photos_count": 50,
+    "latest_photo": "photo_1792485054287.jpg",
+    "latest_photo_time": "2026-10-20 16:30:54.000"
+  },
+  "capture1": {
+    "trigger_http": 200,
+    "status": "ok",
+    "task_id": "1798161356",
+    "state_after_trigger": "PENDING",
+    "observed_transitions": [
+      [
+        "+0.06s",
+        "PENDING"
+      ],
+      [
+        "+4.41s",
+        "COMPLETED"
+      ]
+    ],
+    "photo_added": "photo_1798161359891.jpg",
+    "photo_time": "2026-12-25 09:15:59.891",
+    "request_id": "cap_1798161356868_96f96e",
+    "photo_size_bytes": 2493
+  },
+  "capture2": {
+    "trigger_http": 200,
+    "status": "ok",
+    "task_id": "1798161536",
+    "request_id": "cap_1798161536968_3f3b9a",
+    "state_after_trigger": "PENDING",
+    "observed_transitions": [
+      [
+        "+0.08s",
+        "PENDING"
+      ],
+      [
+        "+9.6s",
+        "COMPLETED"
+      ]
+    ],
+    "photo_added": "photo_1798161541229.jpg",
+    "photo_time": "2026-12-25 09:19:01.229",
+    "photo_size_bytes": 1727
+  },
+  "status_now": {
+    "status": "COMPLETED",
+    "task_id": "1798161536",
+    "request_id": "cap_1798161536968_3f3b9a",
+    "device_online": true,
+    "capture": {
+      "state": "COMPLETED",
+      "photo": "photo_1798161541229.jpg",
+      "request_id": "cap_1798161536968_3f3b9a",
+      "delivery_status": "delivered",
+      "delivery_label": "✅ 已接收",
+      "timeout_s": 10.0
+    }
+  },
+  "photos_count_now": 52,
+  "photos_new": [
+    {
+      "name": "photo_1798161541229.jpg",
+      "request_id": "cap_1798161536968_3f3b9a",
+      "time_ms_str": "2026-12-25 09:19:01.229",
+      "received_at": "2026-12-25 09:19:01.229",
+      "status": "stored",
+      "size": 1727
+    },
+    {
+      "name": "photo_1798161359891.jpg",
+      "request_id": "cap_1798161356868_96f96e",
+      "time_ms_str": "2026-12-25 09:15:59.891",
+      "received_at": "2026-12-25 09:15:59.891",
+      "status": "stored",
+      "size": 2493
+    }
+  ],
+  "timeout_case_2026_12_23": {
+    "source_file": "docs/evidence/week15_抓拍超时明确失败_2026-12-23.jpg",
+    "request_id": "cap_web_1797989175634_fju94o",
+    "status": "TIMEOUT",
+    "msg": "❌ 采集失败：设备超时/错误（超过 10 秒未收到图片）",
+    "note": "同一任务状态机：下发后 10s 内未收到板端图片 → TIMEOUT；本次未重新断电开发板，沿用 2026-12-23 本机实测截图并如实标注来源。"
+  },
+  "diff": {
+    "task_ids_different": true,
+    "request_ids_different": true,
+    "photos_different": true,
+    "photos_count": [
+      50,
+      51,
+      52
+    ]
+  }
+}
